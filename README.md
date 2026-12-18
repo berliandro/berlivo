@@ -49,7 +49,8 @@ Everything is configurable in **Models & APIs**.
 
 ### Install (per user, silent, no UAC)
 
-From a release, run:
+Download the latest installer from
+[GitHub Releases](https://github.com/berliandro/berlivo/releases/latest), then run:
 
 ```powershell
 .\berlivo-setup.exe
@@ -235,9 +236,22 @@ Release assets to upload for a version:
 4. `berlivo-setup.exe` (for new installs)
 5. Optional: `Berlivo-<version>-windows-x64.zip`
 
-**Current status:** the repository `berliandro/berlivo` has no published release
-yet, so the check currently reports “no published GitHub Releases yet”. Create
-the repo and upload a release with the files above to exercise live updates.
+**Current status:** [v0.1.0 is published](https://github.com/berliandro/berlivo/releases/tag/v0.1.0)
+with all five assets above (GitHub-computed SHA-256 digests and
+`SHA256SUMS.txt`). Verified live on 2026-12-18:
+
+- `berlivo check-for-updates --json` returns `0.1.0` → up to date.
+- `tests/live_updates.rs` checks the real GitHub Release as version `0.0.9`,
+  downloads `berlivo-app.exe` (8,180,224 bytes) and `berlivo.exe` (3,627,008
+  bytes), verifies both checksums and confirms Windows PE headers.
+- The helper swap was exercised on staged binaries in temp targets
+  (`__apply-update` → both files replaced, backup removed, launch invoked).
+- A local mock release server test covers check → semver compare → downloads →
+  checksum mismatch refusal → swap.
+
+The remaining unexercised path is clicking **Install & restart** in the app
+against a release newer than the installed build; publish a v0.1.x+1 release to
+try it live.
 
 ## Build and test
 
@@ -263,11 +277,12 @@ docs/                      inventory, parity checklist, architecture, providers,
 scripts/                   release build, checks
 ```
 
-Tests include 79 core unit tests covering cleanup parity with Hex, providers,
-quota parsing, harness routing, history, meetings, MCP, updates/checksum/swap,
-secrets DPAPI round-trip and vocab CSV; 34 installer tests; hotkey parsing and
-app engine tests. See `docs/parity-checklist.md` §0 for the verified evidence
-snapshot.
+Tests include 79 core unit tests plus HTTP update-flow and live-release
+integration tests covering cleanup parity with Hex, providers, quota parsing,
+harness routing, history, meetings, MCP, updates/checksum/swap, secrets DPAPI
+round-trip and vocab CSV; 34 installer tests; hotkey parsing and app engine
+tests. Run `scripts\check.ps1` for fmt + tests + clippy `-D warnings` (all pass).
+See `docs/parity-checklist.md` §0 for the verified evidence snapshot.
 
 ## Security and privacy
 

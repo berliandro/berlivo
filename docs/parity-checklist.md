@@ -9,10 +9,26 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-18.
 
 ## 0. Verified evidence snapshot
 
-- [x] Core library tests: 79 passed (`cargo test -p berlivo-core`).
+- [x] Core library tests: 79 unit tests passed, plus mock-HTTP update-flow
+      integration test (`tests/updates_http.rs`) and live GitHub release test
+      (`tests/live_updates.rs`, ignored by default).
 - [x] Installer tests: 34 passed (`cargo test -p berlivo-setup`).
 - [x] App tests: hotkey parsing, engine stop-phrase (`cargo test -p berlivo-app`).
 - [x] CLI definition check (`cargo test -p berlivo`).
+- [x] `cargo fmt --check`, `cargo test --workspace` and
+      `cargo clippy --workspace --all-targets -- -D warnings` pass (`scripts/check.ps1`).
+- [x] GitHub repo and release published:
+      <https://github.com/berliandro/berlivo/releases/tag/v0.1.0> with
+      `berlivo-app.exe`, `berlivo.exe`, `berlivo-setup.exe`,
+      `Berlivo-0.1.0-windows-x64.zip`, `SHA256SUMS.txt` (GitHub SHA-256 digests).
+- [x] Live update check/download: CLI reports `0.1.0` up to date; live test as
+      `0.0.9` downloaded both release binaries, verified checksums and PE
+      headers (8,180,224 + 3,627,008 bytes).
+- [x] Update helper swap: `berlivo __apply-update` replaced staged app + CLI
+      binaries in temp targets, removed backup and launched the restart target.
+- [x] Release installer installed per-user to `%LOCALAPPDATA%\Programs\Berlivo`
+      (installed binary hashes match `dist\`, PATH + Start Menu shortcut +
+      HKCU uninstall entry verified; no UAC).
 - [x] Live transcription: Groq whisper-large-v3-turbo (782 ms) and Gemini
       gemini-transcribe-1 (2.17 s through the app's Rust worker) on a synthetic
       mixed Indonesian/English clip; Gemini text exact, Groq fast but poor on
@@ -287,9 +303,11 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-18.
       CLI replacement, process wait fallback.
 - [x] Release script producing `berlivo-app.exe`, `berlivo.exe`,
       `berlivo-setup.exe`, `SHA256SUMS.txt` and a zip.
-- [ ] Live GitHub Release update E2E: repository `berliandro/berlivo` has no
-      published release yet; check returns a clear "no published GitHub
-      Releases yet" message. Create the repo and a v0.1.x release to exercise.
+- [x] GitHub repo pushed and v0.1.0 release published; live check, asset
+      download, digest/SHA256SUMS verification tested against the real release.
+- [~] Full in-app "Install & restart" click against a newer published version:
+      download/verify and helper swap are verified separately, but no v0.1.1+
+      release has been published to exercise the clicked flow end to end.
 - [ ] Code signing / SmartScreen reputation.
 - [ ] Installer resolves OneDrive-redirected Desktop for `--desktop`.
 
