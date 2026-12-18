@@ -24,8 +24,16 @@ per-user installer and no-UAC self-updates.
 - Architecture: [`docs/architecture.md`](docs/architecture.md)
 - Verified provider behaviour (Groq/Gemini, quota, A/B): [`docs/providers.md`](docs/providers.md)
 - Installer and updates: [`docs/installer.md`](docs/installer.md)
+- "Got Wood?" UI kit notes: [`docs/design/got-wood-ui.md`](docs/design/got-wood-ui.md)
+  (vector plank remake: [`docs/design/wood-bg.svg`](docs/design/wood-bg.svg))
 
 ![Berlivo Dictate pane](docs/screenshots/dictate.png)
+
+Floating tape-deck HUD captured over another window (light wood kit):
+
+| Recording | Transcribing |
+| --- | --- |
+| ![HUD recording](docs/screenshots/hud-recording.png) | ![HUD processing](docs/screenshots/hud-processing.png) |
 
 ## Why the routing favours Gemini for Auto
 

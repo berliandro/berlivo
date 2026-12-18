@@ -7,45 +7,47 @@ models/OpenCode.
 Full feature enumeration studied from Hex 3.9.0: `docs/hex-feature-inventory.md`.
 Provider/API verification: `docs/providers.md`. Last updated: 2026-12-18.
 
-## 0. Verified evidence snapshot
+## 0. Verified evidence snapshot (v0.2.0)
 
-- [x] Core library tests: 79 unit tests passed, plus mock-HTTP update-flow
-      integration test (`tests/updates_http.rs`) and live GitHub release test
-      (`tests/live_updates.rs`, ignored by default).
-- [x] Installer tests: 34 passed (`cargo test -p berlivo-setup`).
-- [x] App tests: hotkey parsing, engine stop-phrase (`cargo test -p berlivo-app`).
-- [x] CLI definition check (`cargo test -p berlivo`).
+- [x] Core library tests: 93 unit tests passed (including Chinese script
+      conversion, 8 synthesized sound sets, JS/TS/command transforms with Node,
+      learned Output fixes, usage rollup after History pruning, call detection
+      and policies, speaker labelling, Labs registry) plus mock-HTTP update
+      test (`tests/updates_http.rs`, 1 passed) and live GitHub release test
+      (`tests/live_updates.rs`, ignored by default, passed live against
+      v0.2.0: app 8,544,256 bytes, CLI 3,693,056 bytes, checksums verified).
+- [x] Installer tests: 33 passed (`cargo test -p berlivo-setup`), including
+      OneDrive-redirected Desktop resolution.
+- [x] App tests: 7 passed (hotkey parsing, engine stop phrase, Windows layout
+      id normalization, …).
+- [x] CLI tests: 2 passed (`cargo test -p berlivo`).
 - [x] `cargo fmt --check`, `cargo test --workspace` and
-      `cargo clippy --workspace --all-targets -- -D warnings` pass (`scripts/check.ps1`).
-- [x] GitHub repo and release published:
-      <https://github.com/berliandro/berlivo/releases/tag/v0.1.0> with
-      `berlivo-app.exe`, `berlivo.exe`, `berlivo-setup.exe`,
-      `Berlivo-0.1.0-windows-x64.zip`, `SHA256SUMS.txt` (GitHub SHA-256 digests).
-- [x] Live update check/download: CLI reports `0.1.0` up to date; live test as
-      `0.0.9` downloaded both release binaries, verified checksums and PE
-      headers (8,180,224 + 3,627,008 bytes).
-- [x] Update helper swap: `berlivo __apply-update` replaced staged app + CLI
-      binaries in temp targets, removed backup and launched the restart target.
-- [x] Release installer installed per-user to `%LOCALAPPDATA%\Programs\Berlivo`
-      (installed binary hashes match `dist\`, PATH + Start Menu shortcut +
-      HKCU uninstall entry verified; no UAC).
-- [x] Live transcription: Groq whisper-large-v3-turbo (782 ms) and Gemini
-      gemini-transcribe-1 (2.17 s through the app's Rust worker) on a synthetic
-      mixed Indonesian/English clip; Gemini text exact, Groq fast but poor on
-      code-switching.
-- [x] Live quota refresh: Groq x-ratelimit Audio seconds (1799/1800) and
-      Requests via 1.2 s tone probe; Gemini local estimate from published free
-      limits.
-- [x] App GUI launches, local API authenticates, CLI `status`, `dictation
-      start/stop --print --json` (1.2 s worker round trip), settings set/get,
-      labs on/off, window show.
-- [x] Hotkey end-to-end with developer audio + synthetic SendInput keys:
-      Ctrl+Shift+Space down → state `recording` → release → worker → history
-      entry + transcript rendered + audio kept `history-audio/1.wav`.
-- [x] Floating HUD viewport captured over other windows while recording.
-- [x] Installer: compiled release, silent per-user install, Start Menu shortcut,
-      uninstall registry entry, user PATH; update swap/checksum helpers tested.
-
+      `cargo clippy --workspace --all-targets -- -D warnings` pass.
+- [x] v0.2.0 published: <https://github.com/berliandro/berlivo/releases/tag/v0.2.0>
+      with `berlivo-app.exe` (8,544,256 B), `berlivo.exe` (3,693,056 B),
+      `berlivo-setup.exe` (12,794,368 B), `Berlivo-0.2.0-windows-x64.zip`
+      (11,787,256 B) and `SHA256SUMS.txt`; git tag `v0.2.0`.
+- [x] Live update check from the installed 0.1.0: `check-for-updates --json`
+      reports `update_available: true`, latest `0.2.0`, with release notes and
+      assets; the live test downloads v0.2.0 assets and verifies checksums/PE
+      headers.
+- [x] Installer upgrade 0.1.0 → 0.2.0: silent per-user install exits 0;
+      installed `berlivo-app.exe` and `berlivo.exe` SHA-256 hashes match
+      `dist\`; `berlivo --version` reports 0.2.0.
+- [x] Installed 0.2.0 hotkey end-to-end: Ctrl+Shift+Space down → state
+      `recording` (HUD screenshots captured) → release → Gemini
+      gemini-transcribe-1 returned the mixed Indonesian/English clip intact →
+      History entry saved (kind dictation, 30+ words, audio kept).
+- [x] Local API smoke on running 0.2.0: `GET /models` (4 speech models),
+      `GET /dictations?limit=1` (1 entry), `GET /streams` (4 events),
+      `POST /control {"action":"status"}` → idle.
+- [x] Release 0.2.0 assets built from commit `13683ed`; docs and screenshots
+      updated in the follow-up commit.
+- [x] UI evidence (docs/screenshots): `dictate.png`, `history.png`,
+      `models.png`, `meetings.png`, `labs.png`, `settings.png`, `about.png`
+      (installed 0.2.0, light "Got Wood?" theme), `hud-recording.png` and
+      `hud-processing.png` (floating HUD captured over another window at
+      2880×1800 / 150% scaling).
 ## 1. Dictation runtime
 
 - [x] Global hold-to-talk and toggle modes (`shortcut_mode`).
