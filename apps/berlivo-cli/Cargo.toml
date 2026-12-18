@@ -1,0 +1,30 @@
+[package]
+name = "berlivo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Berlivo command line: control the app, transcribe files, manage settings/history/meetings, serve meetings over MCP"
+
+[[bin]]
+name = "berlivo"
+path = "src/main.rs"
+
+[dependencies]
+berlivo-core.workspace = true
+anyhow.workspace = true
+base64.workspace = true
+chrono.workspace = true
+clap.workspace = true
+cpal = "0.15"
+directories.workspace = true
+hound.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true
+

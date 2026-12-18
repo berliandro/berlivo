@@ -1,0 +1,55 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/berlivo-core",
+    "apps/berlivo-cli",
+    "apps/berlivo-app",
+    "apps/berlivo-installer",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/berliandro/berlivo"
+
+[workspace.lints.clippy]
+# Intentional design choices:
+# - worker/job constructors take explicit fields instead of speculative builder types;
+# - provider errors carry quota snapshots so the UI can show rate-limit state;
+# - egui style code uses untyped float literals resolved to f32;
+# - HTTP quota bucket tuples are local parsing state.
+too_many_arguments = "allow"
+result_large_err = "allow"
+type_complexity = "allow"
+
+[workspace.dependencies]
+anyhow = "1"
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4.5", features = ["derive"] }
+directories = "5"
+hound = "3.5"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "multipart", "rustls-tls"] }
+semver = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+berlivo-core = { path = "crates/berlivo-core" }
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

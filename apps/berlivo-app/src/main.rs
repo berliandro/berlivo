@@ -1,0 +1,258 @@
+//! Berlivo desktop app entry point.
+
+mod api;
+mod app;
+mod audio_capture;
+mod engine;
+mod hotkeys;
+mod messages;
+mod platform;
+mod tray;
+
+use clap::Parser;
+use eframe::egui;
+
+#[derive(Parser, Debug)]
+#[command(name = "berlivo-app", version = berlivo_core::VERSION, about = "Berlivo desktop app")]
+struct Args {
+    /// Start in the system tray without showing the window
+    #[arg(long)]
+    hidden: bool,
+    /// Set by the update helper after a successful restart
+    #[arg(long)]
+    updated: bool,
+    /// Developer check: run a WAV through the dictation worker and print JSON
+    #[arg(long, hide = true)]
+    self_test: Option<std::path::PathBuf>,
+}
+
+fn main() {
+    let args = Args::parse();
+    if let Err(error) = run(args) {
+        let message = format!("Berlivo failed to start: {error:#}");
+        hotkeys::log_line(&message);
+        let _ = berlivo_core::AppPaths::discover().map(|paths| {
+            let _ = std::fs::create_dir_all(&paths.logs_dir);
+            let _ = std::fs::write(paths.logs_dir.join("startup-error.txt"), &message);
+        });
+        eprintln!("{message}");
+        std::process::exit(1);
+    }
+}
+
+fn self_test(paths: &berlivo_core::AppPaths, wav_path: &std::path::Path) -> anyhow::Result<()> {
+    let mut settings = berlivo_core::Settings::load(paths).unwrap_or_default();
+    let secrets = berlivo_core::secrets::SecretStore::new(paths.secrets_file.clone());
+    let wav = berlivo_core::audio::file_to_wav_16k(wav_path)?;
+    let decoded = berlivo_core::audio::decode_wav(&wav)?;
+    let audio = audio_capture::RecordedAudio {
+        samples: decoded.samples,
+        sample_rate: decoded.sample_rate,
+        channels: 1,
+    };
+    settings.general.language = "auto".into();
+    let mode = settings.dictation_processing.default_mode.clone();
+    let options = berlivo_core::postprocess::ProcessOptions {
+        language: "auto".into(),
+        raw_mode: false,
+        labs: settings.labs.clone(),
+        output: settings.output.clone(),
+        mode: mode.clone(),
+        vocabulary: settings.vocabulary.clone(),
+        clipboard_text: None,
+        cjk_spacing: true,
+    };
+    let provider_vocab = berlivo_core::postprocess::provider_vocabulary(&options, 200);
+    let job = engine::DictationJob {
+        audio,
+        secrets: secrets.load(),
+        options,
+        language: None,
+        paste_mode: engine::PasteMode::NoPaste,
+        target: platform::ForegroundInfo {
+            exe_name: "self-test".into(),
+            ..Default::default()
+        },
+        scratchpad: true,
+        print_only: true,
+        skip_pauses: false,
+        started_at_ms: berlivo_core::provider::now_ms(),
+        duration_ms: berlivo_core::audio::wav_duration_ms(&wav),
+        reply: None,
+        stop_phrase: None,
+        mode_name: mode.name.clone(),
+        browser_host: None,
+        rewrite_model: settings.text_selection(false),
+        cleanup_model: settings.text_selection(true),
+        provider_vocabulary: provider_vocab,
+        quota_path: paths.quota_file.clone(),
+        settings: settings.clone(),
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    engine::run_dictation(job, tx);
+    match rx.recv_timeout(std::time::Duration::from_secs(120)) {
+        Ok(engine::WorkerEvent::DictationFinished(done)) => {
+            let value = serde_json::json!({
+                "ok": done.error.is_none() && !done.no_speech,
+                "error": done.error,
+                "no_speech": done.no_speech,
+                "final_text": done.final_text,
+                "raw_text": done.raw_text,
+                "provider": done.transcription.provider,
+                "model": done.transcription.model,
+                "language": done.transcription.language,
+                "latency_ms": done.transcription.latency_ms,
+                "rewrite_used": done.rewrite_used,
+                "cleanup_used": done.cleanup_used,
+                "ai_error": done.ai_error,
+            });
+            println!("{}", serde_json::to_string_pretty(&value)?);
+            Ok(())
+        }
+        Ok(_) => anyhow::bail!("unexpected worker event"),
+        Err(error) => anyhow::bail!("self-test timed out: {error}"),
+    }
+}
+
+fn run(args: Args) -> anyhow::Result<()> {
+    let paths = berlivo_core::AppPaths::discover()?;
+    paths.ensure_dirs()?;
+    if let Some(wav) = &args.self_test {
+        return self_test(&paths, wav);
+    }
+    hotkeys::log_line(&format!(
+        "berlivo-app {} starting (pid {}) updated={} hidden={}",
+        berlivo_core::VERSION,
+        std::process::id(),
+        args.updated,
+        args.hidden
+    ));
+
+    // Single instance per user session. If another copy is already running,
+    // ask it to show its window through the local API and exit quietly.
+    #[cfg(windows)]
+    let _instance = platform::acquire_single_instance();
+    #[cfg(not(windows))]
+    let _instance = Some(());
+    if _instance.is_none() {
+        if let Ok(info_text) = std::fs::read_to_string(&paths.local_api_file) {
+            if let Ok(info) = serde_json::from_str::<serde_json::Value>(&info_text) {
+                if let (Some(port), Some(token)) = (
+                    info.get("port").and_then(|v| v.as_u64()),
+                    info.get("token").and_then(|v| v.as_str()),
+                ) {
+                    let _ = reqwest::blocking::Client::builder()
+                        .timeout(std::time::Duration::from_secs(3))
+                        .build()
+                        .and_then(|client| {
+                            client
+                                .post(format!("http://127.0.0.1:{port}/window"))
+                                .header("Authorization", format!("Bearer {token}"))
+                                .json(&serde_json::json!({"action": "show"}))
+                                .send()
+                        });
+                }
+            }
+        }
+        return Ok(());
+    }
+
+    let hidden = args.hidden || std::env::var("BERLIVO_START_HIDDEN").is_ok();
+    let icon_rgba = tray::icon_rgba(64);
+    let icon = egui::IconData {
+        rgba: icon_rgba,
+        width: 64,
+        height: 64,
+    };
+    let (size, position) = centered_geometry(1200.0, 720.0);
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("Berlivo")
+        .with_inner_size(size)
+        .with_min_inner_size([1000.0, 600.0])
+        .with_icon(icon)
+        .with_visible(!hidden);
+    if let Some(position) = position {
+        viewport = viewport.with_position(position);
+    }
+    let options = eframe::NativeOptions {
+        viewport,
+        ..Default::default()
+    };
+    let start_paths = paths.clone();
+    let result = eframe::run_native(
+        "Berlivo",
+        options,
+        Box::new(move |cc| {
+            let app = app::BerlivoApp::new(cc, start_paths, hidden).map_err(
+                |e| -> Box<dyn std::error::Error + Send + Sync> {
+                    Box::new(std::io::Error::other(e.to_string()))
+                },
+            )?;
+            Ok(Box::new(app) as Box<dyn eframe::App>)
+        }),
+    );
+    if let Err(error) = result {
+        hotkeys::log_line(&format!("eframe exited with error: {error}"));
+        return Err(anyhow::anyhow!("eframe: {error}"));
+    }
+    hotkeys::log_line("berlivo-app exited");
+    Ok(())
+}
+
+/// Desired window size clamped to the primary monitor's work area, plus a
+/// centered logical position so the window never opens under the taskbar or
+/// off-screen on scaled displays.
+fn centered_geometry(desired_w: f32, desired_h: f32) -> ([f32; 2], Option<[f32; 2]>) {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::RECT;
+        use windows::Win32::Graphics::Gdi::{GetDC, GetDeviceCaps, ReleaseDC, LOGPIXELSX};
+        use windows::Win32::UI::HiDpi::{
+            SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETWORKAREA};
+        // Make this process DPI-aware before reading the monitor work area so
+        // coordinates are physical pixels; winit keeps the same awareness.
+        // SAFETY: standard per-monitor DPI awareness opt-in for this process.
+        let _ =
+            unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        let mut rect = RECT::default();
+        // SAFETY: SystemParametersInfoW writes into a live RECT for SPI_GETWORKAREA.
+        let ok = unsafe {
+            SystemParametersInfoW(
+                SPI_GETWORKAREA,
+                0,
+                Some(&mut rect as *mut RECT as *mut core::ffi::c_void),
+                Default::default(),
+            )
+            .is_ok()
+        };
+        if ok {
+            // Screen DC DPI reflects the actual display scale under per-monitor
+            // awareness (GetDpiForSystem can report 96 on some multi-monitor setups).
+            let dpi = unsafe {
+                let dc = GetDC(None);
+                let value = if dc.is_invalid() {
+                    96
+                } else {
+                    GetDeviceCaps(dc, LOGPIXELSX)
+                };
+                ReleaseDC(None, dc);
+                value
+            };
+            let scale = (dpi as f32 / 96.0).max(0.75);
+            let work_w = (rect.right - rect.left) as f32 / scale;
+            let work_h = (rect.bottom - rect.top) as f32 / scale;
+            let w = desired_w.min((work_w - 24.0).max(800.0));
+            let h = desired_h.min((work_h - 24.0).max(560.0));
+            let x = rect.left as f32 / scale + ((work_w - w) * 0.5).max(0.0);
+            let y = rect.top as f32 / scale + ((work_h - h) * 0.5).max(0.0);
+            return ([w, h], Some([x, y]));
+        }
+        ([desired_w, desired_h], None)
+    }
+    #[cfg(not(windows))]
+    {
+        ([desired_w, desired_h], None)
+    }
+}

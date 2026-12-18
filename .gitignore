@@ -1,0 +1,12 @@
+/target/
+/dist/
+**/*.rs.bk
+*.pdb
+.env
+.env.*
+secrets*.json
+secrets*.dat
+local-api.json
+*.log
+.DS_Store
+Thumbs.db
