@@ -143,7 +143,7 @@ pub fn plan(raw: &str, opts: &ProcessOptions) -> Plan {
         .map(|r| (r.matched_phrase.clone(), r.output.clone()))
         .collect();
     text = replace_all_pairs(&text, &pairs);
-    text = apply_transformations(&text, &opts.mode.transformations);
+    text = apply_transformations_with(&text, &opts.mode.transformations, labs.custom_transforms);
 
     let mut action = None;
     let words = text.split_whitespace().count() as u32;
@@ -200,6 +200,10 @@ pub fn finalize(text: &str, opts: &ProcessOptions) -> String {
     }
     let lang = effective_language(opts);
     let mut out = text.trim().to_owned();
+    let script = crate::chinese::ScriptTarget::parse(&opts.output.chinese_script);
+    if script != crate::chinese::ScriptTarget::Off {
+        out = crate::chinese::convert(&out, script);
+    }
     if opts.labs.dictation_style {
         out = format_style(&out, opts.labs.dictation_style_choice, &lang);
     }
@@ -274,9 +278,45 @@ pub const BUILTIN_TRANSFORMATIONS: &[(&str, &str)] = &[
 
 /// Apply named built-in transformations in order.
 pub fn apply_transformations(text: &str, names: &[String]) -> String {
+    apply_transformations_with(text, names, false)
+}
+
+/// Transformations accepted on top of the built-ins:
+/// - `js:<path>` / `ts:<path>`: run `node <path>` with the text on stdin and
+///   use stdout as the new text (Node 24+ runs `.ts` natively).
+/// - `cmd:<program> [args...]`: run any command the same way (quoted args OK).
+///
+/// External transforms only run when `allow_external` (Labs › Custom JS/TS
+/// transforms) is on, have a 5 s timeout, and fail open (original text kept).
+pub fn apply_transformations_with(text: &str, names: &[String], allow_external: bool) -> String {
     let mut out = text.to_owned();
     for name in names {
-        out = match name.trim().to_ascii_lowercase().as_str() {
+        let raw = name.trim();
+        let lower = raw.to_ascii_lowercase();
+        if let Some(path) = lower
+            .strip_prefix("js:")
+            .or_else(|| lower.strip_prefix("ts:"))
+            .map(|_| raw[3..].trim())
+        {
+            if allow_external && !path.is_empty() {
+                if let Some(converted) = run_external_transform("node", &[path.to_owned()], &out) {
+                    out = converted;
+                }
+            }
+            continue;
+        }
+        if let Some(command) = lower.strip_prefix("cmd:").map(|_| raw[4..].trim()) {
+            if allow_external && !command.is_empty() {
+                let parts = split_command_line(command);
+                if let Some((program, args)) = parts.split_first() {
+                    if let Some(converted) = run_external_transform(program, args, &out) {
+                        out = converted;
+                    }
+                }
+            }
+            continue;
+        }
+        out = match lower.as_str() {
             "trim" => out.trim().to_owned(),
             "lowercase" => out.to_lowercase(),
             "uppercase" => out.to_uppercase(),
@@ -327,6 +367,119 @@ pub fn apply_transformations(text: &str, names: &[String]) -> String {
         };
     }
     out
+}
+
+/// Split a command line into argv, respecting single/double quotes.
+pub fn split_command_line(line: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut has_token = false;
+    for c in line.chars() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => current.push(c),
+            None if c == '"' || c == '\'' => {
+                quote = Some(c);
+                has_token = true;
+            }
+            None if c.is_whitespace() => {
+                if has_token {
+                    args.push(std::mem::take(&mut current));
+                    has_token = false;
+                }
+            }
+            None => {
+                current.push(c);
+                has_token = true;
+            }
+        }
+    }
+    if has_token {
+        args.push(current);
+    }
+    args
+}
+
+/// Run an external transform command with `input` on stdin; returns trimmed
+/// stdout, or `None` on failure/timeout (caller keeps the original text).
+pub fn run_external_transform(program: &str, args: &[String], input: &str) -> Option<String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let data = input.to_owned();
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(data.as_bytes());
+        });
+    }
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        use std::io::Read;
+        let mut buf = String::new();
+        let _ = stdout.read_to_string(&mut buf);
+        buf
+    });
+    let deadline = Instant::now() + Duration::from_millis(5000);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() >= deadline => {
+                let _ = child.kill();
+                break None;
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+            Err(_) => break None,
+        }
+    };
+    let output = reader.join().ok()?;
+    match status {
+        Some(status) if status.success() => Some(output.trim_end_matches(['\r', '\n']).to_owned()),
+        _ => None,
+    }
+}
+
+/// Derive a phrase-replacement rule from a user's correction (Output fixes).
+/// The unchanged leading/trailing words are stripped and the differing middle
+/// becomes `matched_phrase => output`. Returns `None` when nothing changed.
+pub fn correction_replacement(
+    original: &str,
+    corrected: &str,
+) -> Option<crate::settings::TextReplacement> {
+    let original_trim = original.trim();
+    let corrected_trim = corrected.trim();
+    if original_trim == corrected_trim || original_trim.is_empty() {
+        return None;
+    }
+    let a: Vec<&str> = original_trim.split_whitespace().collect();
+    let b: Vec<&str> = corrected_trim.split_whitespace().collect();
+    let mut prefix = 0usize;
+    while prefix < a.len() && prefix < b.len() && a[prefix] == b[prefix] {
+        prefix += 1;
+    }
+    let mut suffix = 0usize;
+    while suffix < a.len() - prefix
+        && suffix < b.len() - prefix
+        && a[a.len() - 1 - suffix] == b[b.len() - 1 - suffix]
+    {
+        suffix += 1;
+    }
+    let old_middle = a[prefix..a.len() - suffix].join(" ");
+    let new_middle = b[prefix..b.len() - suffix].join(" ");
+    if old_middle.is_empty() {
+        return None;
+    }
+    Some(crate::settings::TextReplacement {
+        matched_phrase: old_middle,
+        output: new_middle,
+    })
 }
 
 /// Detect "rewrite this <instruction> ..." at the start of a dictation.
@@ -645,5 +798,71 @@ mod tests {
         let out = process_deterministic("  plain text  ", &opts);
         assert_eq!(out.final_text, "plain text");
         let _ = ShortcutMode::Hold;
+    }
+
+    #[test]
+    fn chinese_script_setting_converts_final_text() {
+        let mut opts = base_opts();
+        opts.language = "zh".into();
+        opts.labs = Labs::default();
+        opts.output.clean_up_what_i_say = false;
+        opts.output.chinese_script = "traditional_tw".into();
+        let out = process_deterministic("我们在服务器里发现问题", &opts);
+        assert_eq!(out.final_text, "我們在服務器裡發現問題");
+        opts.output.chinese_script = "simplified".into();
+        let back = process_deterministic("我們在伺服器裡發現問題", &opts);
+        assert_eq!(back.final_text, "我们在伺服器里发现问题");
+    }
+
+    #[test]
+    fn external_js_transform_requires_opt_in_and_runs_node() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let script = dir.path().join("upper.js");
+        std::fs::write(
+            &script,
+            "const fs=require('fs');const s=fs.readFileSync(0,'utf8');process.stdout.write(s.trim().toUpperCase());",
+        )
+        .expect("write script");
+        let names = vec![format!("js:{}", script.display())];
+        assert_eq!(apply_transformations_with("hello", &names, false), "hello");
+        let node_ok = std::process::Command::new("node")
+            .arg("--version")
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        if node_ok {
+            assert_eq!(apply_transformations_with("hello", &names, true), "HELLO");
+        }
+        // Unknown/Nonexistent commands fail open.
+        let missing = vec!["js:C:\\definitely-missing\\script.js".to_owned()];
+        assert_eq!(
+            apply_transformations_with("keep me", &missing, true),
+            "keep me"
+        );
+    }
+
+    #[test]
+    fn split_command_line_respects_quotes() {
+        assert_eq!(
+            split_command_line("node \"C:\\My Scripts\\t.js\" --upper"),
+            vec!["node", "C:\\My Scripts\\t.js", "--upper"]
+        );
+    }
+
+    #[test]
+    fn correction_replacement_learns_differing_words() {
+        let fix = correction_replacement(
+            "send the report to John tomorrow",
+            "send the report to Jonathon tomorrow",
+        )
+        .expect("fix");
+        assert_eq!(fix.matched_phrase, "John");
+        assert_eq!(fix.output, "Jonathon");
+        assert!(correction_replacement("same text", "same text").is_none());
+        let mut opts = base_opts();
+        opts.labs = Labs::default();
+        opts.mode.replacements = vec![fix];
+        let out = process_deterministic("send the report to John tomorrow", &opts);
+        assert!(out.final_text.contains("Jonathon"));
     }
 }

@@ -1,5 +1,6 @@
-//! Custom egui interface for Berlivo: warm charcoal / ember palette, rounded
-//! cards, vector-drawn brand mark and ten panes.
+//! Custom egui interface for Berlivo: vintage field-recorder identity. Dark
+//! oak cabinet, brass trim, smoked faceplates, aged paper labels and custom
+//! transport-style controls shared with the floating tape-deck HUD.
 
 use std::time::Duration;
 
@@ -21,6 +22,8 @@ use eframe::egui::{
     Frame, Layout, Margin, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, TextStyle, Ui, Vec2,
 };
 
+use super::radio;
+use super::wood;
 use super::{BerlivoApp, CaptureTarget, EngineState, LastResult, Pane};
 
 // ---------------------------------------------------------------------------
@@ -51,125 +54,171 @@ pub struct Palette {
     pub warn: Color32,
     pub warn_bg: Color32,
     pub track: Color32,
+    pub amber: Color32,
+    pub dark: bool,
 }
 
 pub fn palette(dark: bool) -> Palette {
     if dark {
         Palette {
-            bg: Color32::from_rgb(11, 12, 16),
-            sidebar: Color32::from_rgb(15, 17, 23),
-            panel: Color32::from_rgb(21, 24, 31),
-            card: Color32::from_rgb(27, 31, 40),
-            card_hover: Color32::from_rgb(35, 40, 51),
-            input: Color32::from_rgb(17, 20, 26),
-            border: Color32::from_rgb(43, 48, 61),
-            border_soft: Color32::from_rgb(34, 38, 49),
-            text: Color32::from_rgb(243, 239, 231),
-            muted: Color32::from_rgb(158, 165, 180),
-            faint: Color32::from_rgb(107, 114, 131),
-            accent: Color32::from_rgb(255, 122, 69),
-            accent_soft: Color32::from_rgb(54, 32, 24),
-            on_accent: Color32::from_rgb(24, 13, 8),
-            success: Color32::from_rgb(94, 234, 212),
-            success_bg: Color32::from_rgb(17, 45, 42),
-            danger: Color32::from_rgb(255, 108, 130),
-            danger_bg: Color32::from_rgb(58, 24, 34),
-            info: Color32::from_rgb(142, 178, 255),
-            info_bg: Color32::from_rgb(25, 36, 64),
-            warn: Color32::from_rgb(251, 191, 36),
-            warn_bg: Color32::from_rgb(54, 43, 17),
-            track: Color32::from_rgb(42, 47, 60),
+            bg: radio::OAK_950,
+            sidebar: radio::OAK_900,
+            panel: Color32::from_rgb(0x1B, 0x15, 0x10),
+            card: Color32::from_rgb(0x22, 0x1A, 0x12),
+            card_hover: radio::OAK_700,
+            input: Color32::from_rgb(0x12, 0x0E, 0x0A),
+            border: Color32::from_rgb(0x3B, 0x2C, 0x1D),
+            border_soft: Color32::from_rgb(0x2C, 0x22, 0x17),
+            text: radio::IVORY_100,
+            muted: radio::IVORY_400,
+            faint: radio::IVORY_600,
+            accent: radio::BRASS_500,
+            accent_soft: Color32::from_rgb(0x36, 0x28, 0x16),
+            on_accent: Color32::from_rgb(0x17, 0x12, 0x0C),
+            success: Color32::from_rgb(0x7C, 0x9C, 0x8B),
+            success_bg: Color32::from_rgb(0x1E, 0x2A, 0x24),
+            danger: radio::DANGER_300,
+            danger_bg: Color32::from_rgb(0x3A, 0x17, 0x14),
+            info: radio::AMBER_500,
+            info_bg: radio::AMBER_900,
+            warn: radio::AMBER_500,
+            warn_bg: radio::AMBER_900,
+            track: Color32::from_rgb(0x12, 0x0E, 0x0A),
+            amber: radio::AMBER_500,
+            dark: true,
         }
     } else {
+        // Primary "Got Wood?" light wood kit: warm honey planks, pale wooden
+        // controls and burnt dark-brown lettering.
         Palette {
-            bg: Color32::from_rgb(242, 238, 230),
-            sidebar: Color32::from_rgb(234, 228, 217),
-            panel: Color32::from_rgb(251, 249, 245),
-            card: Color32::from_rgb(255, 255, 255),
-            card_hover: Color32::from_rgb(247, 243, 236),
-            input: Color32::from_rgb(247, 244, 238),
-            border: Color32::from_rgb(221, 214, 201),
-            border_soft: Color32::from_rgb(233, 227, 216),
-            text: Color32::from_rgb(28, 30, 36),
-            muted: Color32::from_rgb(95, 102, 115),
-            faint: Color32::from_rgb(140, 145, 155),
-            accent: Color32::from_rgb(228, 88, 38),
-            accent_soft: Color32::from_rgb(252, 231, 221),
-            on_accent: Color32::from_rgb(255, 252, 248),
-            success: Color32::from_rgb(13, 118, 110),
-            success_bg: Color32::from_rgb(221, 245, 239),
-            danger: Color32::from_rgb(196, 48, 78),
-            danger_bg: Color32::from_rgb(251, 228, 233),
-            info: Color32::from_rgb(48, 86, 190),
-            info_bg: Color32::from_rgb(227, 235, 252),
-            warn: Color32::from_rgb(161, 98, 7),
-            warn_bg: Color32::from_rgb(253, 239, 205),
-            track: Color32::from_rgb(226, 220, 209),
+            bg: Color32::from_rgb(0xD8, 0xB0, 0x83),
+            sidebar: Color32::from_rgb(0xCC, 0xA0, 0x70),
+            panel: Color32::from_rgb(0xEF, 0xD8, 0xB4),
+            card: Color32::from_rgb(0xEE, 0xD6, 0xB1),
+            card_hover: Color32::from_rgb(0xF5, 0xE1, 0xC0),
+            input: Color32::from_rgb(0xD3, 0xAC, 0x7E),
+            border: Color32::from_rgb(0x8E, 0x64, 0x3A),
+            border_soft: Color32::from_rgb(0xB2, 0x89, 0x5C),
+            text: Color32::from_rgb(0x40, 0x2A, 0x12),
+            muted: Color32::from_rgb(0x6B, 0x4A, 0x28),
+            faint: Color32::from_rgb(0x8C, 0x6B, 0x45),
+            accent: Color32::from_rgb(0xC2, 0x7C, 0x32),
+            accent_soft: Color32::from_rgb(0xE9, 0xC4, 0x8F),
+            on_accent: Color32::from_rgb(0xF6, 0xE3, 0xC6),
+            success: Color32::from_rgb(0x4F, 0x5B, 0x2E),
+            success_bg: Color32::from_rgb(0xDE, 0xD8, 0xB2),
+            danger: Color32::from_rgb(0x8A, 0x3A, 0x1E),
+            danger_bg: Color32::from_rgb(0xE7, 0xC0, 0xA4),
+            info: Color32::from_rgb(0x6F, 0x4A, 0x1F),
+            info_bg: Color32::from_rgb(0xE6, 0xC9, 0xA0),
+            warn: Color32::from_rgb(0x8A, 0x5A, 0x12),
+            warn_bg: Color32::from_rgb(0xEB, 0xD3, 0xA4),
+            track: Color32::from_rgb(0xC7, 0xA0, 0x71),
+            amber: Color32::from_rgb(0xB5, 0x6A, 0x24),
+            dark: false,
         }
+    }
+}
+fn load_font(fonts: &mut FontDefinitions, name: &str, path: &str) -> bool {
+    match std::fs::read(path) {
+        Ok(bytes) => {
+            fonts
+                .font_data
+                .insert(name.to_owned(), FontData::from_owned(bytes).into());
+            true
+        }
+        Err(_) => false,
     }
 }
 
 pub fn apply_style(ctx: &egui::Context, dark: bool) {
     let p = palette(dark);
     let mut fonts = FontDefinitions::default();
-    for (name, path) in [
-        ("vox-sans", r"C:\Windows\Fonts\segoeui.ttf"),
-        ("vox-sans-semibold", r"C:\Windows\Fonts\seguisb.ttf"),
-        ("vox-mono", r"C:\Windows\Fonts\consola.ttf"),
-    ] {
-        if let Ok(bytes) = std::fs::read(path) {
-            fonts
-                .font_data
-                .insert(name.to_owned(), FontData::from_owned(bytes).into());
+    // Installed Windows faces, probed at startup; zero TTFs are bundled.
+    // Rockwell Bold is the reference's chunky slab-serif for burnt-in lettering.
+    let body_ok = load_font(&mut fonts, "lv-body", r"C:\Windows\Fonts\bahnschrift.ttf")
+        || load_font(&mut fonts, "lv-body", r"C:\Windows\Fonts\georgia.ttf");
+    let slab_ok = load_font(&mut fonts, "lv-slab", r"C:\Windows\Fonts\ROCKB.TTF")
+        || load_font(&mut fonts, "lv-slab", r"C:\Windows\Fonts\BOOKOSB.TTF")
+        || load_font(&mut fonts, "lv-slab", r"C:\Windows\Fonts\georgiab.ttf");
+    let serif_ok = load_font(&mut fonts, "lv-serif", r"C:\Windows\Fonts\georgia.ttf")
+        || load_font(&mut fonts, "lv-serif", r"C:\Windows\Fonts\cambria.ttc");
+    let mono_ok = load_font(&mut fonts, "lv-mono", r"C:\Windows\Fonts\consola.ttf");
+    let fallback = "Ubuntu-Light".to_owned();
+    let mono_fallback = "Hack".to_owned();
+    let mut register = |family: FontFamily, loaded: bool, name: &str, fallback_name: &str| {
+        let list = fonts.families.entry(family).or_default();
+        let mut insert_at = 0;
+        if loaded {
+            list.insert(0, name.to_owned());
+            insert_at = 1;
         }
+        if !list.iter().any(|f| f == fallback_name) {
+            list.insert(insert_at, fallback_name.to_owned());
+        }
+    };
+    if body_ok {
+        register(FontFamily::Proportional, true, "lv-body", &fallback);
     }
-    if fonts.font_data.contains_key("vox-sans") {
-        fonts
-            .families
-            .entry(FontFamily::Proportional)
-            .or_default()
-            .insert(0, "vox-sans".to_owned());
-    }
-    if fonts.font_data.contains_key("vox-sans-semibold") {
-        fonts
-            .families
-            .entry(FontFamily::Name("semibold".into()))
-            .or_default()
-            .insert(0, "vox-sans-semibold".to_owned());
-    }
-    if fonts.font_data.contains_key("vox-mono") {
-        fonts
-            .families
-            .entry(FontFamily::Monospace)
-            .or_default()
-            .insert(0, "vox-mono".to_owned());
+    register(
+        FontFamily::Name("semibold".into()),
+        slab_ok,
+        "lv-slab",
+        &fallback,
+    );
+    register(
+        FontFamily::Name("label".into()),
+        slab_ok,
+        "lv-slab",
+        &fallback,
+    );
+    register(
+        FontFamily::Name("display".into()),
+        slab_ok,
+        "lv-slab",
+        &fallback,
+    );
+    register(
+        FontFamily::Name("slab".into()),
+        slab_ok,
+        "lv-slab",
+        &fallback,
+    );
+    register(
+        FontFamily::Name("serif".into()),
+        serif_ok,
+        "lv-serif",
+        &fallback,
+    );
+    if mono_ok {
+        register(FontFamily::Monospace, true, "lv-mono", &mono_fallback);
     }
     ctx.set_fonts(fonts);
 
     let mut style = (*ctx.style()).clone();
     style.text_styles.insert(
         TextStyle::Heading,
-        FontId::new(23.0, FontFamily::Proportional),
+        FontId::new(26.0, FontFamily::Name("slab".into())),
     );
     style
         .text_styles
-        .insert(TextStyle::Body, FontId::new(14.0, FontFamily::Proportional));
+        .insert(TextStyle::Body, FontId::new(13.5, FontFamily::Proportional));
     style.text_styles.insert(
         TextStyle::Button,
-        FontId::new(13.5, FontFamily::Proportional),
+        FontId::new(12.0, FontFamily::Name("slab".into())),
     );
     style.text_styles.insert(
         TextStyle::Small,
-        FontId::new(12.0, FontFamily::Proportional),
+        FontId::new(11.5, FontFamily::Proportional),
     );
     style.text_styles.insert(
         TextStyle::Monospace,
-        FontId::new(12.5, FontFamily::Monospace),
+        FontId::new(12.0, FontFamily::Monospace),
     );
     style.spacing.item_spacing = Vec2::new(10.0, 8.0);
-    style.spacing.button_padding = Vec2::new(12.0, 7.0);
-    style.spacing.interact_size = Vec2::new(36.0, 32.0);
-    style.animation_time = 0.1;
+    style.spacing.button_padding = Vec2::new(14.0, 8.0);
+    style.spacing.interact_size = Vec2::new(36.0, 30.0);
+    style.animation_time = 0.08;
 
     let mut visuals = if dark {
         egui::Visuals::dark()
@@ -183,53 +232,87 @@ pub fn apply_style(ctx: &egui::Context, dark: bool) {
     visuals.faint_bg_color = p.card_hover;
     visuals.code_bg_color = p.input;
     visuals.window_stroke = Stroke::new(1.0_f32, p.border);
-    visuals.window_corner_radius = CornerRadius::same(14);
-    visuals.menu_corner_radius = CornerRadius::same(10);
-    visuals.selection.bg_fill = p.accent;
-    visuals.selection.stroke = Stroke::new(1.0_f32, p.on_accent);
-    visuals.hyperlink_color = p.accent;
+    visuals.window_corner_radius = CornerRadius::same(if dark { 4 } else { 8 });
+    visuals.menu_corner_radius = CornerRadius::same(if dark { 3 } else { 8 });
+    visuals.selection.bg_fill = if dark { p.accent_soft } else { p.accent };
+    visuals.selection.stroke = Stroke::new(1.0_f32, if dark { p.accent } else { p.on_accent });
+    visuals.hyperlink_color = if dark {
+        radio::AMBER_500
+    } else {
+        radio::BRASS_700
+    };
+    let radius = if dark { 3 } else { 8 };
+    let inactive_bg = if dark {
+        p.card
+    } else {
+        Color32::from_rgb(0xE8, 0xCC, 0xA5)
+    };
+    let hover_bg = if dark {
+        p.card_hover
+    } else {
+        Color32::from_rgb(0xF3, 0xDA, 0xB7)
+    };
+    let active_bg = if dark {
+        p.accent_soft
+    } else {
+        Color32::from_rgb(0xD2, 0xAA, 0x7B)
+    };
+    let stroke_color = if dark {
+        p.border
+    } else {
+        Color32::from_rgb(0x8E, 0x64, 0x3A)
+    };
+    let hover_stroke = if dark {
+        p.accent
+    } else {
+        Color32::from_rgb(0x78, 0x52, 0x2E)
+    };
+
     visuals.widgets.noninteractive.bg_fill = p.card;
     visuals.widgets.noninteractive.weak_bg_fill = p.card;
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, p.border);
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, p.text);
-    visuals.widgets.noninteractive.corner_radius = CornerRadius::same(8);
+    visuals.widgets.noninteractive.corner_radius = CornerRadius::same(radius);
 
-    visuals.widgets.inactive.bg_fill = p.card;
-    visuals.widgets.inactive.weak_bg_fill = p.card;
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, p.border);
+    visuals.widgets.inactive.bg_fill = inactive_bg;
+    visuals.widgets.inactive.weak_bg_fill = inactive_bg;
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, stroke_color);
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, p.text);
-    visuals.widgets.inactive.corner_radius = CornerRadius::same(8);
+    visuals.widgets.inactive.corner_radius = CornerRadius::same(radius);
     visuals.widgets.inactive.expansion = 0.0;
 
-    visuals.widgets.hovered.bg_fill = p.card_hover;
-    visuals.widgets.hovered.weak_bg_fill = p.card_hover;
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, p.accent.gamma_multiply(0.75));
+    visuals.widgets.hovered.bg_fill = hover_bg;
+    visuals.widgets.hovered.weak_bg_fill = hover_bg;
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, hover_stroke);
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, p.text);
-    visuals.widgets.hovered.corner_radius = CornerRadius::same(8);
+    visuals.widgets.hovered.corner_radius = CornerRadius::same(radius);
     visuals.widgets.hovered.expansion = 0.0;
 
-    visuals.widgets.active.bg_fill = p.accent_soft;
-    visuals.widgets.active.weak_bg_fill = p.accent_soft;
-    visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, p.accent);
+    visuals.widgets.active.bg_fill = active_bg;
+    visuals.widgets.active.weak_bg_fill = active_bg;
+    visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, hover_stroke);
     visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, p.text);
-    visuals.widgets.active.corner_radius = CornerRadius::same(8);
+    visuals.widgets.active.corner_radius = CornerRadius::same(radius);
     visuals.widgets.active.expansion = 0.0;
 
-    visuals.widgets.open.bg_fill = p.card_hover;
-    visuals.widgets.open.weak_bg_fill = p.card_hover;
-    visuals.widgets.open.bg_stroke = Stroke::new(1.0_f32, p.border);
+    visuals.widgets.open.bg_fill = hover_bg;
+    visuals.widgets.open.weak_bg_fill = hover_bg;
+    visuals.widgets.open.bg_stroke = Stroke::new(1.0_f32, stroke_color);
     visuals.widgets.open.fg_stroke = Stroke::new(1.0_f32, p.text);
-    visuals.widgets.open.corner_radius = CornerRadius::same(8);
+    visuals.widgets.open.corner_radius = CornerRadius::same(radius);
 
     style.visuals = visuals;
     ctx.set_style(style);
 }
-
 // ---------------------------------------------------------------------------
 // Small widget helpers
 
 fn semibold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("semibold".into()))
+}
+
+fn label_font(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("label".into()))
 }
 
 fn label(
@@ -240,21 +323,109 @@ fn label(
     strong: bool,
 ) -> egui::Response {
     let text = text.into();
-    let mut rich = RichText::new(text).size(size).color(color);
-    if strong {
-        rich = rich.strong();
-    }
+    let font = if strong {
+        semibold(size)
+    } else {
+        FontId::new(size, FontFamily::Proportional)
+    };
+    let rich = RichText::new(text).font(font).color(color);
     ui.add(egui::Label::new(rich).selectable(false).wrap())
 }
 
+fn paint_card_chrome(
+    ui: &Ui,
+    rect: Rect,
+    p: &Palette,
+    _fill: Color32,
+    stroke: Color32,
+    screws: bool,
+) {
+    let painter = ui.painter().with_clip_rect(ui.clip_rect().expand(2.0));
+    let radius = if p.dark {
+        CornerRadius::same(4)
+    } else {
+        CornerRadius::same(10)
+    };
+    painter.rect_stroke(
+        rect,
+        radius,
+        Stroke::new(1.0_f32, stroke),
+        egui::StrokeKind::Inside,
+    );
+    if p.dark {
+        painter.line_segment(
+            [
+                Pos2::new(rect.left() + 2.0, rect.top() + 1.0),
+                Pos2::new(rect.right() - 2.0, rect.top() + 1.0),
+            ],
+            Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(0, 0, 0, 120)),
+        );
+        painter.line_segment(
+            [
+                Pos2::new(rect.left() + 2.0, rect.bottom() - 1.0),
+                Pos2::new(rect.right() - 2.0, rect.bottom() - 1.0),
+            ],
+            Stroke::new(
+                1.0_f32,
+                Color32::from_rgba_unmultiplied(0xD9, 0xBC, 0x7A, 28),
+            ),
+        );
+        if screws && rect.width() > 140.0 && rect.height() > 70.0 {
+            for corner in [
+                Pos2::new(rect.left() + 9.0, rect.top() + 9.0),
+                Pos2::new(rect.right() - 9.0, rect.top() + 9.0),
+                Pos2::new(rect.left() + 9.0, rect.bottom() - 9.0),
+                Pos2::new(rect.right() - 9.0, rect.bottom() - 9.0),
+            ] {
+                radio::draw_screw(&painter, corner, 2.1);
+            }
+        }
+    } else {
+        // Light wood plate: bright inner top gloss and a soft bottom shade.
+        let gloss = Rect::from_min_size(
+            Pos2::new(rect.left() + 12.0, rect.top() + 1.8),
+            Vec2::new((rect.width() - 24.0).max(2.0), 1.8),
+        );
+        painter.rect_filled(
+            gloss,
+            CornerRadius::same(1),
+            Color32::from_rgba_premultiplied(34, 28, 20, 0),
+        );
+        let shade = Rect::from_min_size(
+            Pos2::new(rect.left() + 10.0, rect.bottom() - 2.2),
+            Vec2::new((rect.width() - 20.0).max(2.0), 1.0),
+        );
+        painter.rect_filled(
+            shade,
+            CornerRadius::ZERO,
+            Color32::from_rgba_premultiplied(80, 56, 30, 70),
+        );
+    }
+}
+
 fn card<R>(ui: &mut Ui, p: &Palette, add: impl FnOnce(&mut Ui) -> R) -> R {
-    Frame::new()
-        .fill(p.card)
-        .stroke(Stroke::new(1.0_f32, p.border))
-        .corner_radius(14)
-        .inner_margin(Margin::same(18))
-        .show(ui, add)
-        .inner
+    let fill = p.card;
+    let stroke = p.border;
+    let radius = if p.dark { 4 } else { 10 };
+    let mut frame = Frame::new()
+        .fill(fill)
+        .stroke(Stroke::NONE)
+        .corner_radius(radius)
+        .inner_margin(Margin::same(16));
+    if !p.dark {
+        frame = frame.shadow(egui::epaint::Shadow {
+            offset: [0, 3],
+            blur: 5,
+            spread: 0,
+            color: Color32::from_rgba_unmultiplied(72, 46, 20, 80),
+        });
+    }
+    let result = frame.show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        add(ui)
+    });
+    paint_card_chrome(ui, result.response.rect, p, fill, stroke, true);
+    result.inner
 }
 
 fn tinted_card<R>(
@@ -264,25 +435,35 @@ fn tinted_card<R>(
     stroke: Color32,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> R {
-    Frame::new()
+    let radius = if p.dark { 4 } else { 10 };
+    let mut frame = Frame::new()
         .fill(fill)
-        .stroke(Stroke::new(1.0_f32, stroke))
-        .corner_radius(14)
-        .inner_margin(Margin::same(18))
-        .show(ui, add)
-        .inner
-        .pipe(|inner| {
-            let _ = p;
-            inner
-        })
-}
-
-trait Pipe: Sized {
-    fn pipe<R>(self, f: impl FnOnce(Self) -> R) -> R {
-        f(self)
+        .stroke(Stroke::NONE)
+        .corner_radius(radius)
+        .inner_margin(Margin::same(16));
+    if !p.dark {
+        frame = frame.shadow(egui::epaint::Shadow {
+            offset: [0, 2],
+            blur: 4,
+            spread: 0,
+            color: Color32::from_rgba_unmultiplied(72, 46, 20, 60),
+        });
     }
+    let result = frame.show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        add(ui)
+    });
+    paint_card_chrome(ui, result.response.rect, p, fill, stroke, false);
+    // Colour tick on the left edge marks a callout plate.
+    let rect = result.response.rect;
+    let tick = Rect::from_min_size(
+        Pos2::new(rect.left() + 1.0, rect.top() + 7.0),
+        Vec2::new(3.0, rect.height() - 14.0),
+    );
+    ui.painter()
+        .rect_filled(tick, CornerRadius::same(2), stroke.gamma_multiply(0.85));
+    result.inner
 }
-impl<T> Pipe for T {}
 
 fn hairline(ui: &mut Ui, p: &Palette) {
     let width = ui.available_width();
@@ -291,15 +472,35 @@ fn hairline(ui: &mut Ui, p: &Palette) {
 }
 
 fn pill(ui: &mut Ui, text: &str, fg: Color32, bg: Color32) -> egui::Response {
-    let galley = ui.painter().layout_no_wrap(
-        text.to_owned(),
-        FontId::new(11.0, FontFamily::Proportional),
-        fg,
-    );
+    let font = label_font(9.5);
+    let galley = ui.painter().layout_no_wrap(text.to_uppercase(), font, fg);
     let size = Vec2::new(galley.size().x + 18.0, 22.0);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
     let painter = ui.painter().with_clip_rect(ui.clip_rect());
-    painter.rect_filled(rect, CornerRadius::same(8), bg);
+    let radius = if fg == Color32::from_rgb(0x40, 0x2A, 0x12) || !matches!(bg, Color32::TRANSPARENT)
+    {
+        CornerRadius::same(6)
+    } else {
+        CornerRadius::same(2)
+    };
+    painter.rect_filled(rect, radius, bg);
+    if bg.r() > 60 && bg.g() > 40 {
+        let gloss = Rect::from_min_size(
+            Pos2::new(rect.left() + 5.0, rect.top() + 1.5),
+            Vec2::new((rect.width() - 10.0).max(2.0), 1.4),
+        );
+        painter.rect_filled(
+            gloss,
+            CornerRadius::same(1),
+            Color32::from_rgba_premultiplied(30, 24, 16, 0),
+        );
+    }
+    painter.rect_stroke(
+        rect,
+        radius,
+        Stroke::new(1.0_f32, fg.gamma_multiply(0.42)),
+        egui::StrokeKind::Inside,
+    );
     painter.galley(
         Pos2::new(rect.left() + 9.0, rect.center().y - galley.size().y / 2.0),
         galley,
@@ -308,56 +509,175 @@ fn pill(ui: &mut Ui, text: &str, fg: Color32, bg: Color32) -> egui::Response {
     resp
 }
 
+/// Wooden transport-style button used for every action key. In the light
+/// "Got Wood?" theme this is the reference's raised pale-wood key; the dark
+/// oak theme keeps its bakelite keys.
+fn transport_button(
+    ui: &mut Ui,
+    p: &Palette,
+    text: &str,
+    enabled: bool,
+    tone: ButtonTone,
+) -> egui::Response {
+    let font = label_font(if p.dark { 11.5 } else { 12.0 });
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font.clone(), p.text);
+    let width =
+        (galley.size().x + if p.dark { 30.0 } else { 38.0 }).max(if p.dark { 64.0 } else { 88.0 });
+    let height = if p.dark { 34.0 } else { 36.0 };
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, height), sense);
+    if resp.hovered() && enabled {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let pressed = resp.is_pointer_button_down_on() && enabled;
+    let hovered = resp.hovered() && enabled;
+    let painter = ui.painter().with_clip_rect(ui.clip_rect().expand(4.0));
+    if !p.dark {
+        let wood_tone = match tone {
+            ButtonTone::Primary => wood::Tone::Gold,
+            ButtonTone::Danger => wood::Tone::Danger,
+            ButtonTone::Ghost => wood::Tone::Ghost,
+            ButtonTone::Secondary => wood::Tone::Raised,
+        };
+        let face = wood::draw_face(&painter, rect, 8, hovered, pressed, enabled, wood_tone);
+        let ink = if !enabled {
+            wood::INK_FAINT
+        } else if tone == ButtonTone::Ghost {
+            if hovered {
+                wood::INK
+            } else {
+                wood::INK_SOFT
+            }
+        } else {
+            wood::INK
+        };
+        if tone == ButtonTone::Ghost {
+            painter.text(face.center(), Align2::CENTER_CENTER, text, font, ink);
+        } else {
+            wood::text_embossed(
+                &painter,
+                face.center(),
+                Align2::CENTER_CENTER,
+                text,
+                font,
+                ink,
+            );
+        }
+        return resp;
+    }
+    let (face, rim, ink) = match tone {
+        ButtonTone::Primary => (
+            Color32::from_rgb(0x2A, 0x21, 0x17),
+            radio::BRASS_500,
+            radio::IVORY_100,
+        ),
+        ButtonTone::Secondary => (
+            Color32::from_rgb(0x1E, 0x17, 0x10),
+            radio::BRASS_700,
+            p.text,
+        ),
+        ButtonTone::Danger => (
+            radio::OXBLOOD_700,
+            radio::OXBLOOD_300,
+            Color32::from_rgb(0xF3, 0xD9, 0xC8),
+        ),
+        ButtonTone::Ghost => (Color32::TRANSPARENT, Color32::TRANSPARENT, p.muted),
+    };
+    let dim = if enabled { 1.0 } else { 0.45 };
+    let shift = if pressed { 1.0 } else { 0.0 };
+    let shadow = if pressed { 1.0 } else { 2.0 };
+    if tone != ButtonTone::Ghost {
+        painter.rect_filled(
+            rect,
+            CornerRadius::same(2),
+            Color32::from_rgba_unmultiplied(0, 0, 0, (150.0 * dim) as u8),
+        );
+        let face_rect = Rect::from_min_max(
+            Pos2::new(rect.left(), rect.top() + shift),
+            Pos2::new(rect.right(), rect.bottom() - shadow),
+        );
+        painter.rect_filled(
+            face_rect,
+            CornerRadius::same(2),
+            Color32::from_rgba_unmultiplied(face.r(), face.g(), face.b(), (255.0 * dim) as u8),
+        );
+        painter.line_segment(
+            [
+                Pos2::new(face_rect.left() + 2.0, face_rect.top() + 1.0),
+                Pos2::new(face_rect.right() - 2.0, face_rect.top() + 1.0),
+            ],
+            Stroke::new(
+                1.0_f32,
+                Color32::from_rgba_unmultiplied(0x4C, 0x3A, 0x2A, (255.0 * dim) as u8),
+            ),
+        );
+        if hovered {
+            painter.rect_stroke(
+                rect,
+                CornerRadius::same(2),
+                Stroke::new(1.0_f32, radio::BRASS_300),
+                egui::StrokeKind::Inside,
+            );
+        } else {
+            painter.rect_stroke(
+                face_rect,
+                CornerRadius::same(2),
+                Stroke::new(1.0_f32, rim.gamma_multiply(0.7 * dim)),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let ink = Color32::from_rgba_unmultiplied(ink.r(), ink.g(), ink.b(), (255.0 * dim) as u8);
+        painter.text(face_rect.center(), Align2::CENTER_CENTER, text, font, ink);
+    } else {
+        let color = Color32::from_rgba_unmultiplied(
+            p.muted.r(),
+            p.muted.g(),
+            p.muted.b(),
+            (255.0 * dim) as u8,
+        );
+        painter.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            text,
+            font,
+            if hovered { p.text } else { color },
+        );
+    }
+    resp
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ButtonTone {
+    Primary,
+    Secondary,
+    Danger,
+    Ghost,
+}
+
 fn primary_button(ui: &mut Ui, p: &Palette, text: &str) -> egui::Response {
-    let button = egui::Button::new(RichText::new(text).size(13.5).color(p.on_accent).strong())
-        .fill(p.accent)
-        .stroke(Stroke::NONE)
-        .corner_radius(10)
-        .min_size(Vec2::new(0.0, 36.0));
-    ui.add(button)
+    transport_button(ui, p, text, true, ButtonTone::Primary)
 }
 
 fn primary_enabled(ui: &mut Ui, p: &Palette, text: &str, enabled: bool) -> egui::Response {
-    let button = egui::Button::new(
-        RichText::new(text)
-            .size(13.5)
-            .color(if enabled { p.on_accent } else { p.faint })
-            .strong(),
-    )
-    .fill(if enabled { p.accent } else { p.track })
-    .stroke(Stroke::NONE)
-    .corner_radius(10)
-    .min_size(Vec2::new(0.0, 36.0));
-    ui.add_enabled(enabled, button)
+    transport_button(ui, p, text, enabled, ButtonTone::Primary)
 }
 
 fn secondary_button(ui: &mut Ui, p: &Palette, text: &str) -> egui::Response {
-    let button = egui::Button::new(RichText::new(text).size(13.0).color(p.text))
-        .fill(p.card)
-        .stroke(Stroke::new(1.0_f32, p.border))
-        .corner_radius(10)
-        .min_size(Vec2::new(0.0, 34.0));
-    ui.add(button)
+    transport_button(ui, p, text, true, ButtonTone::Secondary)
 }
 
 fn danger_button(ui: &mut Ui, p: &Palette, text: &str) -> egui::Response {
-    let button = egui::Button::new(RichText::new(text).size(13.0).color(p.danger).strong())
-        .fill(p.danger_bg)
-        .stroke(Stroke::new(1.0_f32, p.danger.gamma_multiply(0.6)))
-        .corner_radius(10)
-        .min_size(Vec2::new(0.0, 34.0));
-    ui.add(button)
+    transport_button(ui, p, text, true, ButtonTone::Danger)
 }
 
 fn ghost_button(ui: &mut Ui, p: &Palette, text: &str) -> egui::Response {
-    let button = egui::Button::new(RichText::new(text).size(12.5).color(p.muted))
-        .fill(Color32::TRANSPARENT)
-        .stroke(Stroke::NONE)
-        .corner_radius(8);
-    ui.add(button).on_hover_text(text).pipe(|r| {
-        let _ = p;
-        r
-    })
+    transport_button(ui, p, text, true, ButtonTone::Ghost).on_hover_text(text)
 }
 
 fn text_input(
@@ -372,14 +692,21 @@ fn text_input(
         .frame(false)
         .text_color(p.text)
         .desired_width(width)
-        .font(FontId::new(13.5, FontFamily::Proportional));
-    Frame::new()
+        .font(FontId::new(13.0, FontFamily::Proportional));
+    let mut frame = Frame::new()
         .fill(p.input)
         .stroke(Stroke::new(1.0_f32, p.border))
-        .corner_radius(8)
-        .inner_margin(Margin::symmetric(10, 7))
-        .show(ui, |ui| ui.add(inner))
-        .inner
+        .corner_radius(if p.dark { 3 } else { 6 })
+        .inner_margin(Margin::symmetric(10, 7));
+    if !p.dark {
+        frame = frame.shadow(egui::epaint::Shadow {
+            offset: [0, 1],
+            blur: 2,
+            spread: 0,
+            color: Color32::from_rgba_unmultiplied(70, 46, 20, 70),
+        });
+    }
+    frame.show(ui, |ui| ui.add(inner)).inner
 }
 
 fn password_input(
@@ -396,11 +723,11 @@ fn password_input(
         .text_color(p.text)
         .password(!show)
         .desired_width(width)
-        .font(FontId::new(13.0, FontFamily::Monospace));
+        .font(FontId::new(12.5, FontFamily::Monospace));
     Frame::new()
         .fill(p.input)
         .stroke(Stroke::new(1.0_f32, p.border))
-        .corner_radius(8)
+        .corner_radius(if p.dark { 3 } else { 6 })
         .inner_margin(Margin::symmetric(10, 7))
         .show(ui, |ui| ui.add(inner))
         .inner
@@ -420,54 +747,74 @@ fn multiline_input(
         .text_color(p.text)
         .desired_rows(rows)
         .desired_width(width)
-        .font(FontId::new(13.5, FontFamily::Proportional));
+        .font(FontId::new(13.0, FontFamily::Proportional));
     Frame::new()
         .fill(p.input)
         .stroke(Stroke::new(1.0_f32, p.border))
-        .corner_radius(10)
+        .corner_radius(if p.dark { 3 } else { 6 })
         .inner_margin(Margin::same(10))
         .show(ui, |ui| ui.add(inner))
         .inner
 }
 
 fn toggle(ui: &mut Ui, p: &Palette, value: &mut bool) -> egui::Response {
-    let desired = Vec2::new(38.0, 22.0);
-    let (rect, mut resp) = ui.allocate_exact_size(desired, Sense::click());
-    if resp.clicked() {
-        *value = !*value;
-        resp.mark_changed();
+    if p.dark {
+        radio::brass_toggle(ui, value)
+    } else {
+        wood::toggle_switch(ui, value)
     }
-    let t = ui.ctx().animate_bool_responsive(resp.id, *value);
-    let track = if *value { p.accent } else { p.track };
-    let paintable = ui.painter().with_clip_rect(rect.expand(2.0));
-    paintable.rect_filled(rect, CornerRadius::same(11), track);
-    let radius = 8.0;
-    let center_x = egui::lerp((rect.left() + 11.0)..=(rect.right() - 11.0), t);
-    paintable.circle_filled(
-        Pos2::new(center_x, rect.center().y),
-        radius,
-        Color32::from_rgb(250, 248, 244),
-    );
-    resp
 }
 
 fn keycap(ui: &mut Ui, p: &Palette, text: &str) {
-    Frame::new()
-        .fill(p.input)
-        .stroke(Stroke::new(1.0_f32, p.border))
-        .corner_radius(6)
-        .inner_margin(Margin::symmetric(7, 3))
-        .show(ui, |ui| {
-            ui.add(
-                egui::Label::new(RichText::new(text).size(11.5).color(p.muted).monospace())
+    if p.dark {
+        Frame::new()
+            .fill(p.input)
+            .stroke(Stroke::new(1.0_f32, p.border))
+            .corner_radius(2)
+            .inner_margin(Margin::symmetric(7, 3))
+            .show(ui, |ui| {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(text)
+                            .font(FontId::new(11.0, FontFamily::Monospace))
+                            .color(p.muted),
+                    )
                     .selectable(false),
-            );
-        });
+                );
+            });
+        return;
+    }
+    let font = FontId::new(11.0, FontFamily::Monospace);
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), font, p.text);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(galley.size().x + 16.0, 24.0), Sense::hover());
+    let face = wood::draw_face(
+        ui.painter(),
+        rect,
+        4,
+        false,
+        false,
+        true,
+        wood::Tone::Raised,
+    );
+    ui.painter().text(
+        face.center(),
+        Align2::CENTER_CENTER,
+        text,
+        FontId::new(11.0, FontFamily::Monospace),
+        p.text,
+    );
 }
 
 fn section_label(ui: &mut Ui, p: &Palette, text: &str) {
     ui.add_space(4.0);
-    label(ui, text.to_uppercase(), 11.0, p.faint, true);
+    ui.add(
+        egui::Label::new(
+            RichText::new(text.to_uppercase())
+                .font(label_font(10.5))
+                .color(if p.dark { p.faint } else { p.muted }),
+        )
+        .selectable(false),
+    );
     ui.add_space(2.0);
 }
 
@@ -483,10 +830,10 @@ fn setting_row(ui: &mut Ui, p: &Palette, title: &str, desc: &str, add: impl FnOn
                 ui.set_width(text_width);
                 ui.set_max_width(text_width);
                 ui.add_space(2.0);
-                label(ui, title, 13.5, p.text, false);
+                label(ui, title, 13.0, p.text, !p.dark);
                 if !desc.is_empty() {
                     ui.add_space(-4.0);
-                    label(ui, desc, 12.0, p.muted, false);
+                    label(ui, desc, 11.5, p.muted, false);
                 }
             },
         );
@@ -498,17 +845,45 @@ fn setting_row(ui: &mut Ui, p: &Palette, title: &str, desc: &str, add: impl FnOn
 }
 
 fn chip(ui: &mut Ui, p: &Palette, text: &str, selected: bool) -> egui::Response {
-    let (fill, stroke, color) = if selected {
-        (p.accent_soft, p.accent, p.text)
-    } else {
-        (p.input, p.border, p.muted)
-    };
-    ui.add(
-        egui::Button::new(RichText::new(text).size(12.5).color(color))
-            .fill(fill)
-            .stroke(Stroke::new(1.0_f32, stroke))
-            .corner_radius(9),
-    )
+    if p.dark {
+        let (fill, stroke, color) = if selected {
+            (p.accent_soft, p.accent, p.text)
+        } else {
+            (p.input, p.border, p.muted)
+        };
+        return ui.add(
+            egui::Button::new(RichText::new(text).font(label_font(10.5)).color(color))
+                .fill(fill)
+                .stroke(Stroke::new(1.0_f32, stroke))
+                .corner_radius(2),
+        );
+    }
+    let font = label_font(11.0);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font.clone(), p.text);
+    let (rect, resp) =
+        ui.allocate_exact_size(Vec2::new(galley.size().x + 28.0, 30.0), Sense::click());
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let pressed = resp.is_pointer_button_down_on();
+    let face = wood::draw_face(
+        &ui.painter().with_clip_rect(ui.clip_rect().expand(4.0)),
+        rect,
+        7,
+        resp.hovered(),
+        pressed || selected,
+        true,
+        if selected {
+            wood::Tone::Gold
+        } else {
+            wood::Tone::Raised
+        },
+    );
+    ui.painter()
+        .text(face.center(), Align2::CENTER_CENTER, text, font, wood::INK);
+    resp
 }
 
 fn combo_box<T: PartialEq + Clone>(
@@ -524,7 +899,11 @@ fn combo_box<T: PartialEq + Clone>(
     egui::ComboBox::from_id_salt(id)
         .selected_text(
             RichText::new(selected_text.to_owned())
-                .size(13.0)
+                .font(if p.dark {
+                    FontId::new(12.5, FontFamily::Proportional)
+                } else {
+                    FontId::new(11.5, FontFamily::Name("slab".into()))
+                })
                 .color(p.text),
         )
         .width(width)
@@ -541,16 +920,29 @@ fn combo_box<T: PartialEq + Clone>(
 fn draw_logo(ui: &mut Ui, p: &Palette, size: f32, square: bool) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
     let painter = ui.painter();
+    let radius = if square { (size * 0.2) as u8 } else { 0 };
     if square {
-        painter.rect_filled(rect, CornerRadius::same((size * 0.28) as u8), p.card);
-        painter.rect_stroke(
-            rect,
-            CornerRadius::same((size * 0.28) as u8),
-            Stroke::new(1.0_f32, p.border),
-            egui::StrokeKind::Inside,
-        );
+        if p.dark {
+            painter.rect_filled(rect, CornerRadius::same(radius), radio::OXBLOOD_700);
+            painter.rect_stroke(
+                rect,
+                CornerRadius::same(radius),
+                Stroke::new(1.0_f32, radio::BRASS_500),
+                egui::StrokeKind::Inside,
+            );
+        } else {
+            wood::draw_face(
+                painter,
+                rect,
+                radius.max(8),
+                false,
+                false,
+                true,
+                wood::Tone::Raised,
+            );
+        }
     }
-    let color = p.accent;
+    let color = if p.dark { radio::AMBER_500 } else { wood::INK };
     let bars = [(0.30, 0.26), (0.50, 0.40), (0.70, 0.30)];
     let bar_w = size * 0.095;
     for (bx, bh) in bars {
@@ -561,14 +953,24 @@ fn draw_logo(ui: &mut Ui, p: &Palette, size: f32, square: bool) {
             Pos2::new(center_x - bar_w / 2.0, top),
             Pos2::new(center_x + bar_w / 2.0, bottom),
         );
-        painter.rect_filled(
-            bar_rect,
-            CornerRadius::same((bar_w / 2.0).max(1.0) as u8),
-            color,
-        );
+        if p.dark {
+            painter.rect_filled(bar_rect, CornerRadius::same(1), color);
+            painter.rect_filled(
+                Rect::from_min_size(bar_rect.min, Vec2::new(bar_w * 0.35, bar_rect.height())),
+                CornerRadius::same(1),
+                radio::AMBER_300,
+            );
+        } else {
+            // Burnt-in bars with a light catch below.
+            painter.rect_filled(
+                bar_rect.translate(Vec2::new(0.0, 1.0)),
+                CornerRadius::same(2),
+                Color32::from_rgba_premultiplied(40, 30, 18, 0),
+            );
+            painter.rect_filled(bar_rect, CornerRadius::same(2), color);
+        }
     }
 }
-
 /// Convert an egui key + modifiers into a Berlivo shortcut string.
 pub fn binding_from_egui(key: egui::Key, mods: egui::Modifiers) -> Option<String> {
     let key_name = match key {
@@ -641,7 +1043,7 @@ pub fn binding_from_egui(key: egui::Key, mods: egui::Modifiers) -> Option<String
 pub fn render(app: &mut BerlivoApp, ctx: &egui::Context) {
     let p = palette(app.dark);
     egui::SidePanel::left("berlivo-sidebar")
-        .exact_width(238.0)
+        .exact_width(232.0)
         .resizable(false)
         .frame(Frame::new().fill(p.sidebar).inner_margin(Margin {
             left: 16,
@@ -652,40 +1054,81 @@ pub fn render(app: &mut BerlivoApp, ctx: &egui::Context) {
         .show(ctx, |ui| sidebar(app, ui, &p));
 
     egui::CentralPanel::default()
-        .frame(Frame::new().fill(p.bg).inner_margin(Margin {
-            left: 0,
-            right: 16,
-            top: 16,
-            bottom: 16,
+        .frame(Frame::new().fill(p.bg).inner_margin(if app.dark {
+            Margin {
+                left: 0,
+                right: 14,
+                top: 14,
+                bottom: 14,
+            }
+        } else {
+            Margin::same(0)
         }))
         .show(ctx, |ui| {
-            Frame::new()
-                .fill(p.panel)
-                .stroke(Stroke::new(1.0_f32, p.border))
-                .corner_radius(18)
-                .inner_margin(Margin::same(0))
-                .show(ui, |ui| {
-                    ui.set_min_height(ui.available_height());
-                    top_bar(app, ui, &p, ctx);
-                    hairline(ui, &p);
-                    Frame::new()
-                        .inner_margin(Margin {
-                            left: 24,
-                            right: 24,
-                            top: 18,
-                            bottom: 20,
-                        })
-                        .show(ui, |ui| {
-                            let size = Vec2::new(
-                                ui.available_width(),
-                                (ui.available_height() - 2.0).max(100.0),
-                            );
-                            ui.allocate_ui_with_layout(size, Layout::top_down(Align::LEFT), |ui| {
-                                let pane = app.ui.pane;
-                                render_pane(app, pane, ui, &p, ctx);
+            if app.dark {
+                Frame::new()
+                    .fill(p.panel)
+                    .stroke(Stroke::new(1.0_f32, p.border))
+                    .corner_radius(4)
+                    .inner_margin(Margin::same(0))
+                    .show(ui, |ui| {
+                        ui.set_min_height(ui.available_height());
+                        top_bar(app, ui, &p, ctx);
+                        hairline(ui, &p);
+                        Frame::new()
+                            .inner_margin(Margin {
+                                left: 24,
+                                right: 24,
+                                top: 16,
+                                bottom: 20,
+                            })
+                            .show(ui, |ui| {
+                                let size = Vec2::new(
+                                    ui.available_width(),
+                                    (ui.available_height() - 2.0).max(100.0),
+                                );
+                                ui.allocate_ui_with_layout(
+                                    size,
+                                    Layout::top_down(Align::LEFT),
+                                    |ui| {
+                                        let pane = app.ui.pane;
+                                        render_pane(app, pane, ui, &p, ctx);
+                                    },
+                                );
                             });
+                    });
+            } else {
+                // The whole content area is the reference's warm wood plank
+                // surface; controls and cards sit on top like glued wood parts.
+                let bg = ui.clip_rect();
+                let painter = ui.painter().with_clip_rect(bg);
+                app.radio.paint_planks(&painter, bg);
+                painter.line_segment(
+                    [
+                        Pos2::new(bg.left() + 0.5, bg.top()),
+                        Pos2::new(bg.left() + 0.5, bg.bottom()),
+                    ],
+                    Stroke::new(1.6_f32, Color32::from_rgba_premultiplied(60, 40, 20, 120)),
+                );
+                top_bar(app, ui, &p, ctx);
+                Frame::new()
+                    .inner_margin(Margin {
+                        left: 28,
+                        right: 28,
+                        top: 4,
+                        bottom: 22,
+                    })
+                    .show(ui, |ui| {
+                        let size = Vec2::new(
+                            ui.available_width(),
+                            (ui.available_height() - 2.0).max(100.0),
+                        );
+                        ui.allocate_ui_with_layout(size, Layout::top_down(Align::LEFT), |ui| {
+                            let pane = app.ui.pane;
+                            render_pane(app, pane, ui, &p, ctx);
                         });
-                });
+                    });
+            }
         });
 
     if let Some((message, _)) = &app.ui.toast {
@@ -694,19 +1137,188 @@ pub fn render(app: &mut BerlivoApp, ctx: &egui::Context) {
             .anchor(Align2::RIGHT_BOTTOM, [-26.0, -24.0])
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
-                Frame::new()
+                let mut frame = Frame::new()
                     .fill(p.card)
-                    .stroke(Stroke::new(1.0_f32, p.accent))
-                    .corner_radius(12)
-                    .inner_margin(Margin::symmetric(16, 11))
-                    .show(ui, |ui| {
-                        ui.set_max_width(440.0);
-                        label(ui, message, 13.0, p.text, false);
+                    .stroke(Stroke::new(1.0_f32, p.border))
+                    .corner_radius(if p.dark { 3 } else { 9 })
+                    .inner_margin(Margin::symmetric(16, 11));
+                if !p.dark {
+                    frame = frame.shadow(egui::epaint::Shadow {
+                        offset: [0, 3],
+                        blur: 6,
+                        spread: 0,
+                        color: Color32::from_rgba_unmultiplied(70, 46, 20, 90),
                     });
+                }
+                frame.show(ui, |ui| {
+                    ui.set_max_width(440.0);
+                    ui.horizontal(|ui| {
+                        let (tick, _) =
+                            ui.allocate_exact_size(Vec2::new(3.0, 18.0), Sense::hover());
+                        ui.painter().rect_filled(tick, 1, p.amber);
+                        label(ui, message, 12.5, p.text, false);
+                    });
+                });
             });
     }
     if app.ui.onboarding_step.is_some() {
         onboarding_overlay(app, ctx, &p);
+    }
+    command_palette(app, ctx, &p);
+}
+
+/// Ctrl+K settings/pane search palette.
+fn command_palette(app: &mut BerlivoApp, ctx: &egui::Context, p: &Palette) {
+    let ctrl_k = ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::K));
+    if ctrl_k {
+        app.ui.palette_open = !app.ui.palette_open;
+    }
+    if !app.ui.palette_open {
+        return;
+    }
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        app.ui.palette_open = false;
+        return;
+    }
+    let targets: Vec<(&str, Pane, &str)> = vec![
+        (
+            "Dictate",
+            Pane::Dictate,
+            "deck vu rec sensitivity shortcut scratchpad live text",
+        ),
+        (
+            "History",
+            Pane::History,
+            "transcripts stats recordings re-transcribe playback fix output",
+        ),
+        (
+            "Vocabulary",
+            Pane::Vocabulary,
+            "terms sounds like spellings boost csv",
+        ),
+        (
+            "Modes",
+            Pane::Modes,
+            "global apps websites replacements transformations speech model prompt",
+        ),
+        (
+            "Meetings",
+            Pane::Meetings,
+            "calls loopback diarization notes chapters tags summaries import audio",
+        ),
+        (
+            "Capture",
+            Pane::Capture,
+            "screenshots countdown copy only history capture shortcut",
+        ),
+        (
+            "Models & APIs",
+            Pane::Models,
+            "groq gemini keys quota fallback routing smart code switching filter sort",
+        ),
+        (
+            "Labs",
+            Pane::Labs,
+            "experimental labs hud lab custom transforms sounds hide naive status",
+        ),
+        (
+            "Settings",
+            Pane::Settings,
+            "shortcuts audio microphone output chinese script history theme startup updates API",
+        ),
+        (
+            "About",
+            Pane::About,
+            "version update whats new changelog activity credits data paths logs",
+        ),
+    ];
+    let mut jump: Option<Pane> = None;
+    let opened_now = ctrl_k;
+    egui::Area::new(egui::Id::new("berlivo-palette"))
+        .anchor(Align2::CENTER_TOP, [0.0, 74.0])
+        .order(egui::Order::Foreground)
+        .show(ctx, |ui| {
+            let mut frame = Frame::new()
+                .fill(p.card)
+                .stroke(Stroke::new(1.2_f32, p.border))
+                .corner_radius(if p.dark { 3 } else { 10 })
+                .inner_margin(Margin::same(14));
+            if !p.dark {
+                frame = frame.shadow(egui::epaint::Shadow {
+                    offset: [0, 4],
+                    blur: 8,
+                    spread: 0,
+                    color: Color32::from_rgba_unmultiplied(70, 46, 20, 110),
+                });
+            }
+            frame.show(ui, |ui| {
+                ui.set_width(470.0);
+                ui.horizontal(|ui| {
+                    label(ui, "SEARCH", 9.0, p.faint, true);
+                    let resp = text_input(
+                        ui,
+                        p,
+                        &mut app.ui.settings_search,
+                        "Jump to a pane or setting... (Esc closes)",
+                        400.0,
+                    );
+                    if opened_now {
+                        resp.request_focus();
+                    }
+                });
+                ui.add_space(6.0);
+                let q = app.ui.settings_search.trim().to_lowercase();
+                let mut any = false;
+                for (name, pane, keywords) in &targets {
+                    if !q.is_empty()
+                        && !name.to_lowercase().contains(&q)
+                        && !keywords
+                            .split_whitespace()
+                            .any(|k| k.contains(&q) || q.contains(k))
+                    {
+                        continue;
+                    }
+                    any = true;
+                    let (rect, resp) = ui
+                        .allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::click());
+                    if resp.hovered() {
+                        ui.painter()
+                            .rect_filled(rect, CornerRadius::same(5), p.card_hover);
+                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    ui.painter().text(
+                        Pos2::new(rect.left() + 8.0, rect.center().y),
+                        Align2::LEFT_CENTER,
+                        *name,
+                        semibold(12.5),
+                        p.text,
+                    );
+                    ui.painter().text(
+                        Pos2::new(rect.right() - 8.0, rect.center().y),
+                        Align2::RIGHT_CENTER,
+                        format!("{:?}", pane).to_lowercase(),
+                        FontId::new(10.0, FontFamily::Monospace),
+                        p.faint,
+                    );
+                    if resp.clicked() {
+                        jump = Some(*pane);
+                    }
+                }
+                if !any {
+                    label(
+                        ui,
+                        "No matching pane. Try: audio, meetings, capture, history, labs.",
+                        12.0,
+                        p.muted,
+                        false,
+                    );
+                }
+            });
+        });
+    if let Some(pane) = jump {
+        app.ui.pane = pane;
+        app.ui.palette_open = false;
+        app.ui.settings_search.clear();
     }
 }
 
@@ -715,31 +1327,113 @@ fn top_bar(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette, ctx: &egui::Context) 
     let (title, subtitle) = pane_title(pane);
     Frame::new()
         .inner_margin(Margin {
-            left: 4,
-            right: 4,
-            top: 14,
-            bottom: 12,
+            left: if p.dark { 20 } else { 30 },
+            right: 24,
+            top: if p.dark { 14 } else { 16 },
+            bottom: if p.dark { 12 } else { 14 },
         })
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.add_space(20.0);
                 ui.vertical(|ui| {
-                    label(ui, title, 22.0, p.text, true);
-                    label(ui, subtitle, 12.5, p.muted, false);
+                    if p.dark {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            let (strip, _) =
+                                ui.allocate_exact_size(Vec2::new(4.0, 26.0), Sense::hover());
+                            ui.painter().rect_filled(strip, 0.0, radio::OXBLOOD_500);
+                            let text = title.to_uppercase();
+                            let galley =
+                                ui.painter()
+                                    .layout_no_wrap(text, label_font(11.5), radio::INK_900);
+                            let (paper_rect, _) = ui.allocate_exact_size(
+                                Vec2::new(galley.size().x + 24.0, 26.0),
+                                Sense::hover(),
+                            );
+                            let painter = ui.painter().with_clip_rect(ui.clip_rect().expand(2.0));
+                            painter.rect_filled(
+                                paper_rect,
+                                CornerRadius::same(1),
+                                radio::PAPER_200,
+                            );
+                            for i in 0..3 {
+                                let y = paper_rect.top() + 5.0 + i as f32 * 7.0;
+                                painter.line_segment(
+                                    [
+                                        Pos2::new(paper_rect.left() + 4.0, y),
+                                        Pos2::new(paper_rect.right() - 4.0, y),
+                                    ],
+                                    Stroke::new(
+                                        1.0_f32,
+                                        Color32::from_rgba_unmultiplied(0xA9, 0x9B, 0x79, 40),
+                                    ),
+                                );
+                            }
+                            painter.rect_stroke(
+                                paper_rect,
+                                CornerRadius::same(1),
+                                Stroke::new(
+                                    1.0_f32,
+                                    Color32::from_rgba_unmultiplied(0x7E, 0x6F, 0x50, 160),
+                                ),
+                                egui::StrokeKind::Inside,
+                            );
+                            painter.galley(
+                                Pos2::new(
+                                    paper_rect.left() + 12.0,
+                                    paper_rect.center().y - galley.size().y / 2.0,
+                                ),
+                                galley,
+                                radio::INK_900,
+                            );
+                        });
+                        ui.add_space(4.0);
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(subtitle)
+                                    .font(FontId::new(12.0, FontFamily::Name("serif".into())))
+                                    .color(p.muted),
+                            )
+                            .selectable(false),
+                        );
+                    } else {
+                        // Big burnt-in slab title, like the reference's "Got Wood?".
+                        let font = FontId::new(35.0, FontFamily::Name("slab".into()));
+                        let galley =
+                            ui.painter()
+                                .layout_no_wrap(title.to_owned(), font.clone(), p.text);
+                        let (rect, _) = ui.allocate_exact_size(
+                            Vec2::new(galley.size().x + 6.0, galley.size().y + 10.0),
+                            Sense::hover(),
+                        );
+                        wood::text_embossed(
+                            &ui.painter().with_clip_rect(ui.clip_rect().expand(4.0)),
+                            Pos2::new(rect.left() + 2.5, rect.center().y),
+                            Align2::LEFT_CENTER,
+                            title,
+                            font,
+                            wood::INK,
+                        );
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(subtitle)
+                                    .font(FontId::new(13.0, FontFamily::Proportional))
+                                    .color(wood::INK_SOFT),
+                            )
+                            .selectable(false),
+                        );
+                    }
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.add_space(16.0);
-                    // State pill
                     let (text, color, bg) = match app.state {
-                        EngineState::Idle => ("Ready", p.success, p.success_bg),
-                        EngineState::Recording => ("Recording", p.danger, p.danger_bg),
-                        EngineState::Transcribing => ("Transcribing", p.info, p.info_bg),
+                        EngineState::Idle => ("READY", p.success, p.success_bg),
+                        EngineState::Recording => ("RECORDING", p.danger, p.danger_bg),
+                        EngineState::Transcribing => ("TRANSCRIBING", p.info, p.info_bg),
                     };
                     pill(ui, text, color, bg);
                     if app.meeting_recorder.is_some() {
-                        pill(ui, "Meeting live", p.danger, p.danger_bg);
+                        pill(ui, "MEETING LIVE", p.danger, p.danger_bg);
                     } else if app.meeting_transcribing.is_some() {
-                        pill(ui, "Meeting → text", p.info, p.info_bg);
+                        pill(ui, "MEETING → TEXT", p.info, p.info_bg);
                     }
                     if app
                         .ui
@@ -747,19 +1441,7 @@ fn top_bar(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette, ctx: &egui::Context) 
                         .info
                         .as_ref()
                         .is_some_and(|u| u.update_available)
-                        && ui
-                            .add(
-                                egui::Button::new(
-                                    RichText::new("Update available")
-                                        .size(12.0)
-                                        .color(p.accent)
-                                        .strong(),
-                                )
-                                .fill(p.accent_soft)
-                                .stroke(Stroke::NONE)
-                                .corner_radius(9),
-                            )
-                            .clicked()
+                        && chip(ui, p, "Update available", true).clicked()
                     {
                         app.ui.pane = Pane::About;
                     }
@@ -804,32 +1486,119 @@ fn pane_title(pane: Pane) -> (&'static str, &'static str) {
             "Experimental features from Hex, and how Berlivo covers each one.",
         ),
         Pane::Settings => ("Settings", "Shortcuts, audio, output, startup and updates."),
-        Pane::About => ("About", "Updates, credits and how Berlivo is put together."),
+        Pane::About => (
+            "About",
+            "Updates, credits, and how Berlivo is put together.",
+        ),
     }
 }
 
 fn sidebar(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette) {
-    // Brand
-    ui.horizontal(|ui| {
-        draw_logo(ui, p, 32.0, true);
-        ui.vertical(|ui| {
-            ui.add_space(1.0);
-            label(ui, "BERLIVO", 16.0, p.text, true);
-            ui.add_space(-6.0);
-            label(ui, "cloud voice harness", 10.5, p.faint, false);
-        });
-    });
-    ui.add_space(12.0);
+    let sp = palette(true);
+    let light = !p.dark;
+    let rail = ui.clip_rect();
+    let painter = ui.painter().with_clip_rect(rail);
+    if p.dark {
+        radio::paint_wood(&painter, &app.radio, rail, Color32::from_rgb(232, 222, 205));
+        painter.image(
+            app.radio.grunge.id(),
+            rail,
+            Rect::from_min_size(
+                Pos2::ZERO,
+                Vec2::new(rail.width() / 160.0, rail.height() / 160.0),
+            ),
+            Color32::from_white_alpha(36),
+        );
+        painter.line_segment(
+            [
+                Pos2::new(rail.right() - 1.0, rail.top()),
+                Pos2::new(rail.right() - 1.0, rail.bottom()),
+            ],
+            Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(0, 0, 0, 190)),
+        );
+        painter.line_segment(
+            [
+                Pos2::new(rail.left() + 2.0, rail.top()),
+                Pos2::new(rail.left() + 2.0, rail.bottom()),
+            ],
+            Stroke::new(
+                1.0_f32,
+                Color32::from_rgba_unmultiplied(0xD9, 0xBC, 0x7A, 24),
+            ),
+        );
+    } else {
+        app.radio.paint_planks(&painter, rail);
+        // Right edge seam groove with a light chamfer on the cabinet side.
+        painter.line_segment(
+            [
+                Pos2::new(rail.right() - 1.5, rail.top()),
+                Pos2::new(rail.right() - 1.5, rail.bottom()),
+            ],
+            Stroke::new(2.0_f32, Color32::from_rgb(0x92, 0x67, 0x3E)),
+        );
+        painter.line_segment(
+            [
+                Pos2::new(rail.right() - 3.5, rail.top()),
+                Pos2::new(rail.right() - 3.5, rail.bottom()),
+            ],
+            Stroke::new(1.0_f32, Color32::from_rgba_premultiplied(40, 32, 22, 0)),
+        );
+        painter.line_segment(
+            [
+                Pos2::new(rail.right() + 0.5, rail.top()),
+                Pos2::new(rail.right() + 0.5, rail.bottom()),
+            ],
+            Stroke::new(2.0_f32, Color32::from_rgba_premultiplied(50, 34, 16, 0)),
+        );
+    }
 
-    // Status card
+    if p.dark {
+        let (plate_rect, _) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::hover());
+        radio::draw_brass_plate(ui, plate_rect, "BERLIVO", 16.0, true);
+        ui.add_space(4.0);
+        ui.add(
+            egui::Label::new(
+                RichText::new("CLOUD VOICE HARNESS")
+                    .font(label_font(8.0))
+                    .color(Color32::from_rgb(0xC8, 0xA8, 0x6E)),
+            )
+            .selectable(false),
+        );
+        ui.add_space(12.0);
+    } else {
+        // Engraved burnt-in wordmark, like the reference heading.
+        let (rect, _) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::hover());
+        wood::text_embossed(
+            &ui.painter().with_clip_rect(ui.clip_rect().expand(4.0)),
+            Pos2::new(rect.left() + 2.0, rect.center().y - 2.0),
+            Align2::LEFT_CENTER,
+            "Berlivo",
+            FontId::new(36.0, FontFamily::Name("slab".into())),
+            wood::INK,
+        );
+        ui.add(
+            egui::Label::new(
+                RichText::new("CLOUD VOICE HARNESS")
+                    .font(label_font(8.5))
+                    .color(wood::INK_SOFT),
+            )
+            .selectable(false),
+        );
+        ui.add_space(12.0);
+    }
+
+    // Status plate.
     let state = app.state;
+    let sp_use = if light { *p } else { sp };
     let (title, sub, color) = match state {
         EngineState::Idle => {
             let route = if app.settings.routing.smart_code_switch
                 && app.effective_language().eq_ignore_ascii_case("auto")
                 && app.effective_model().provider == ProviderId::Groq
             {
-                "Auto → Gemini first, Groq fallback".to_owned()
+                "AUTO · GEMINI FIRST".to_owned()
             } else {
                 format!(
                     "{} · {}",
@@ -837,37 +1606,68 @@ fn sidebar(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette) {
                     app.effective_model().model
                 )
             };
-            ("Ready to listen".to_owned(), route, p.success)
+            ("READY TO LISTEN".to_owned(), route, sp_use.success)
         }
         EngineState::Recording => (
             if app.rec_meta.as_ref().is_some_and(|m| m.locked) {
-                "Recording · hands-free".to_owned()
+                "RECORDING · FREE".to_owned()
             } else {
-                "Recording".to_owned()
+                "RECORDING".to_owned()
             },
             "Release or press the shortcut to finish".to_owned(),
-            p.danger,
+            sp_use.danger,
         ),
-        EngineState::Transcribing => ("Transcribing".to_owned(), app.busy_label.clone(), p.info),
+        EngineState::Transcribing => (
+            "TRANSCRIBING".to_owned(),
+            app.busy_label.chars().take(40).collect(),
+            sp_use.info,
+        ),
     };
-    let card_resp = Frame::new()
-        .fill(p.card)
-        .stroke(Stroke::new(1.0_f32, p.border))
-        .corner_radius(12)
-        .inner_margin(Margin::same(11))
+    let mut status_frame = Frame::new()
+        .fill(if light {
+            Color32::from_rgb(0xF0, 0xD6, 0xB0)
+        } else {
+            Color32::from_rgba_unmultiplied(0x0F, 0x0C, 0x08, 200)
+        })
+        .stroke(Stroke::new(1.0_f32, sp_use.border))
+        .corner_radius(if light { 8 } else { 3 })
+        .inner_margin(Margin::same(11));
+    if light {
+        status_frame = status_frame.shadow(egui::epaint::Shadow {
+            offset: [0, 2],
+            blur: 4,
+            spread: 0,
+            color: Color32::from_rgba_unmultiplied(72, 46, 20, 80),
+        });
+    }
+    let card_resp = status_frame
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 3.0;
             ui.horizontal(|ui| {
                 let (dot_rect, _) = ui.allocate_exact_size(Vec2::new(10.0, 10.0), Sense::hover());
-                ui.painter().circle_filled(dot_rect.center(), 4.0, color);
-                label(ui, title, 13.0, p.text, true);
+                ui.painter().circle_filled(dot_rect.center(), 3.6, color);
+                if light {
+                    ui.painter().circle_stroke(
+                        dot_rect.center(),
+                        3.6,
+                        Stroke::new(1.0_f32, wood::BORDER),
+                    );
+                }
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(title)
+                            .font(label_font(9.8))
+                            .color(sp_use.text),
+                    )
+                    .selectable(false),
+                );
             });
-            label(ui, sub, 11.0, p.muted, false);
+            label(ui, sub, 10.5, sp_use.muted, false);
             ui.add_space(2.0);
             ui.horizontal(|ui| {
-                label(ui, "Shortcut", 10.5, p.faint, false);
-                keycap(ui, p, &app.settings.general.dictation_hotkey);
+                label(ui, "Shortcut", 10.0, sp_use.faint, false);
+                keycap(ui, &sp_use, &app.settings.general.dictation_hotkey);
             });
         })
         .response
@@ -879,7 +1679,7 @@ fn sidebar(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette) {
 
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
-        section_label(ui, p, "Workspace");
+        rail_section_label(ui, &sp_use, "Workspace");
         for pane in [
             Pane::Dictate,
             Pane::History,
@@ -887,10 +1687,10 @@ fn sidebar(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette) {
             Pane::Modes,
             Pane::Meetings,
         ] {
-            nav_item(app, ui, p, pane);
+            nav_item(app, ui, &sp_use, pane);
         }
         ui.add_space(8.0);
-        section_label(ui, p, "Configure");
+        rail_section_label(ui, &sp_use, "Configure");
         for pane in [
             Pane::Capture,
             Pane::Models,
@@ -898,18 +1698,17 @@ fn sidebar(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette) {
             Pane::Settings,
             Pane::About,
         ] {
-            nav_item(app, ui, p, pane);
+            nav_item(app, ui, &sp_use, pane);
         }
     });
 
-    // Footer pinned to the bottom of the sidebar.
     ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
         ui.spacing_mut().item_spacing.y = 4.0;
         ui.horizontal(|ui| {
-            label(ui, format!("Berlivo v{VERSION}"), 10.5, p.faint, false);
-            label(ui, "· Hex 3.9 parity", 10.5, p.faint, false);
+            label(ui, format!("Berlivo v{VERSION}"), 10.0, sp_use.faint, false);
+            label(ui, "· Hex 3.9 parity", 10.0, sp_use.faint, false);
         });
-        hairline(ui, p);
+        hairline(ui, &sp_use);
         let entries = app.history.entries.len();
         let words_today: usize = app
             .history
@@ -921,16 +1720,40 @@ fn sidebar(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette) {
         label(
             ui,
             format!("Today {words_today} words  ·  {entries} saved"),
-            10.5,
-            p.muted,
+            10.0,
+            sp_use.muted,
             false,
         );
         ui.add_space(2.0);
     });
 }
 
-/// Crisp vector icons drawn with the painter so they never depend on glyphs
-/// missing from the system font.
+fn rail_section_label(ui: &mut Ui, p: &Palette, text: &str) {
+    ui.add_space(5.0);
+    if p.dark {
+        ui.add(
+            egui::Label::new(
+                RichText::new(text.to_uppercase())
+                    .font(label_font(9.0))
+                    .color(Color32::from_rgb(0xB0, 0x8C, 0x4A)),
+            )
+            .selectable(false),
+        );
+    } else {
+        // Engraved small-caps with light catch below.
+        let (rect, _) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), 15.0), Sense::hover());
+        wood::text_embossed(
+            &ui.painter().with_clip_rect(ui.clip_rect().expand(4.0)),
+            Pos2::new(rect.left() + 4.0, rect.center().y),
+            Align2::LEFT_CENTER,
+            &text.to_uppercase(),
+            label_font(9.5),
+            wood::INK_SOFT,
+        );
+    }
+    ui.add_space(2.0);
+}
 fn draw_pane_icon(painter: &egui::Painter, center: Pos2, pane: Pane, color: Color32) {
     let stroke = Stroke::new(1.6_f32, color);
     match pane {
@@ -1139,35 +1962,78 @@ fn pane_name(pane: Pane) -> &'static str {
 fn nav_item(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette, pane: Pane) {
     let selected = app.ui.pane == pane;
     let width = ui.available_width();
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 34.0), Sense::click());
+    let height = if p.dark { 32.0 } else { 34.0 };
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
     let hovered = resp.hovered();
-    let painter = ui.painter().with_clip_rect(ui.clip_rect());
-    if selected {
-        painter.rect_filled(rect, CornerRadius::same(10), p.accent_soft);
-        let bar = Rect::from_min_size(
-            Pos2::new(rect.left(), rect.top() + 9.0),
-            Vec2::new(3.0, rect.height() - 18.0),
-        );
-        painter.rect_filled(bar, CornerRadius::same(2), p.accent);
-    } else if hovered {
-        painter.rect_filled(rect, CornerRadius::same(10), p.card);
+    if hovered {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    let fg = if selected { p.text } else { p.muted };
+    let painter = ui.painter().with_clip_rect(ui.clip_rect().expand(4.0));
+    let (fg, icon_color) = if p.dark {
+        if selected {
+            painter.rect_filled(
+                rect,
+                CornerRadius::same(2),
+                Color32::from_rgba_unmultiplied(0x0F, 0x0C, 0x08, 150),
+            );
+            let bar = Rect::from_min_size(
+                Pos2::new(rect.left(), rect.top() + 5.0),
+                Vec2::new(2.0, rect.height() - 10.0),
+            );
+            painter.rect_filled(bar, CornerRadius::same(1), radio::OXBLOOD_300);
+        } else if hovered {
+            painter.rect_filled(
+                rect,
+                CornerRadius::same(2),
+                Color32::from_rgba_unmultiplied(0x0F, 0x0C, 0x08, 90),
+            );
+        }
+        let fg = if selected {
+            p.text
+        } else if hovered {
+            radio::IVORY_100
+        } else {
+            p.muted
+        };
+        let icon = if selected {
+            radio::BRASS_300
+        } else if hovered {
+            radio::BRASS_500
+        } else {
+            p.muted
+        };
+        (fg, icon)
+    } else if selected || hovered {
+        // Active/hover rows are glued-on wooden keys, like the reference.
+        wood::draw_face(
+            &painter,
+            rect,
+            8,
+            hovered && !selected,
+            resp.is_pointer_button_down_on(),
+            true,
+            wood::Tone::Raised,
+        );
+        (wood::INK, wood::INK)
+    } else {
+        (wood::INK_SOFT, wood::INK_SOFT)
+    };
     draw_pane_icon(
         &painter,
         Pos2::new(rect.left() + 20.0, rect.center().y),
         pane,
-        if selected { p.accent } else { p.muted },
+        icon_color,
     );
+    let font = if selected {
+        semibold(if p.dark { 12.5 } else { 13.0 })
+    } else {
+        FontId::new(if p.dark { 12.5 } else { 13.0 }, FontFamily::Proportional)
+    };
     painter.text(
         Pos2::new(rect.left() + 40.0, rect.center().y),
         Align2::LEFT_CENTER,
         pane_name(pane),
-        if selected {
-            semibold(13.5)
-        } else {
-            FontId::new(13.5, FontFamily::Proportional)
-        },
+        font,
         fg,
     );
     match pane {
@@ -1175,11 +2041,11 @@ fn nav_item(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette, pane: Pane) {
             let count = app.history.entries.len();
             if count > 0 {
                 painter.text(
-                    Pos2::new(rect.right() - 10.0, rect.center().y),
+                    Pos2::new(rect.right() - 12.0, rect.center().y),
                     Align2::RIGHT_CENTER,
                     count.to_string(),
-                    FontId::new(11.0, FontFamily::Proportional),
-                    p.faint,
+                    FontId::new(10.0, FontFamily::Monospace),
+                    if p.dark { p.faint } else { wood::INK_SOFT },
                 );
             }
         }
@@ -1187,7 +2053,11 @@ fn nav_item(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette, pane: Pane) {
             painter.circle_filled(
                 Pos2::new(rect.right() - 14.0, rect.center().y),
                 4.0,
-                p.danger,
+                if p.dark {
+                    radio::AMBER_500
+                } else {
+                    wood::GOLD_DEEP
+                },
             );
         }
         _ => {}
@@ -1196,7 +2066,6 @@ fn nav_item(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette, pane: Pane) {
         app.ui.pane = pane;
     }
 }
-
 fn render_pane(app: &mut BerlivoApp, pane: Pane, ui: &mut Ui, p: &Palette, ctx: &egui::Context) {
     match pane {
         Pane::Dictate => pane_dictate(app, ui, p, ctx),
@@ -1243,261 +2112,376 @@ fn pane_dictate(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette, ctx: &egui::Cont
             ui.add_space(12.0);
         }
 
-        // Hero card: recording stage + route column.
-        let hero = Frame::new()
-            .fill(p.card)
-            .stroke(Stroke::new(
-                if app.state == EngineState::Recording { 1.5_f32 } else { 1.0_f32 },
-                if app.state == EngineState::Recording { p.danger } else { p.border },
-            ))
-            .corner_radius(16)
-            .inner_margin(Margin::same(20));
-        hero.show(ui, |ui| {
-            let full_width = ui.available_width();
-            ui.horizontal(|ui| {
-                let route_width = 300.0;
-                let left_width = (full_width - route_width - 16.0).max(360.0);
-                ui.allocate_ui_with_layout(Vec2::new(left_width, 250.0), Layout::top_down(Align::LEFT), |ui| {
-                    ui.set_width(left_width);
-                    ui.set_max_width(left_width);
-                    let (chip_text, chip_fg, chip_bg, headline, subline) = match app.state {
-                        EngineState::Idle => (
-                            "READY",
-                            p.success,
-                            p.success_bg,
-                            "Speak once. We handle the rest.".to_owned(),
-                            format!(
-                                "Hold {} to dictate, or start below. {}",
-                                app.settings.general.dictation_hotkey,
-                                if app.rec_meta.as_ref().is_some_and(|m| m.locked) { "" } else { "Double-tap for hands-free." }
+        // Hero: smoked-glass deck + route column, framed like an instrument plate.
+        let hero_fill = p.card;
+        let hero_stroke = if app.state == EngineState::Recording { p.danger } else { p.border };
+        let hero_resp = Frame::new()
+            .fill(hero_fill)
+            .stroke(Stroke::NONE)
+            .corner_radius(4)
+            .inner_margin(Margin::same(20))
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                let full_width = ui.available_width();
+                ui.horizontal(|ui| {
+                    let route_width = 300.0;
+                    let left_width = (full_width - route_width - 14.0).max(360.0);
+                    ui.allocate_ui_with_layout(Vec2::new(left_width, 236.0), Layout::top_down(Align::LEFT), |ui| {
+                        ui.set_width(left_width);
+                        ui.set_max_width(left_width);
+                        let (chip_text, chip_fg, chip_bg, headline, subline) = match app.state {
+                            EngineState::Idle => (
+                                "READY",
+                                p.success,
+                                p.success_bg,
+                                "Speak once. We handle the rest.".to_owned(),
+                                format!(
+                                    "Hold {} to dictate, or press REC. Double-tap for hands-free.",
+                                    app.settings.general.dictation_hotkey
+                                ),
                             ),
-                        ),
-                        EngineState::Recording => (
-                            "RECORDING",
-                            p.danger,
-                            p.danger_bg,
-                            if app.rec_meta.as_ref().is_some_and(|m| m.locked) { "Listening — hands-free".to_owned() } else { "Listening…".to_owned() },
-                            "Speak naturally. Press the shortcut again or Stop when you're done.".to_owned(),
-                        ),
-                        EngineState::Transcribing => (
-                            "TRANSCRIBING",
-                            p.info,
-                            p.info_bg,
-                            "Turning speech into text…".to_owned(),
-                            app.busy_label.clone(),
-                        ),
-                    };
-                    ui.horizontal(|ui| {
-                        pill(ui, chip_text, chip_fg, chip_bg);
-                        label(ui, format!("{} / {}", selection.provider.display_name(), selection.model), 11.5, p.faint, false);
-                    });
-                    ui.add_space(4.0);
-                    label(ui, headline, 24.0, p.text, true);
-                    ui.add_space(-2.0);
-                    label(ui, subline, 12.5, p.muted, false);
-                    ui.add_space(10.0);
-                    // Waveform + timer
-                    let wave_width = (left_width - 108.0).clamp(140.0, 440.0);
-                    ui.horizontal(|ui| {
-                        waveform(ui, p, app, wave_width, 50.0);
-                        let timer = match app.state {
-                            EngineState::Recording => format_duration(app.rec_started.map(|t| t.elapsed()).unwrap_or_default()),
-                            _ => format_duration(Duration::from_millis(app.last_result.as_ref().map(|r| r.duration_ms).unwrap_or(0))),
+                            EngineState::Recording => (
+                                "RECORDING",
+                                p.danger,
+                                p.danger_bg,
+                                if app.rec_meta.as_ref().is_some_and(|m| m.locked) {
+                                    "Listening - hands-free".to_owned()
+                                } else {
+                                    "Listening...".to_owned()
+                                },
+                                "Speak naturally. Press the shortcut again or Stop when you're done.".to_owned(),
+                            ),
+                            EngineState::Transcribing => (
+                                "TRANSCRIBING",
+                                p.info,
+                                p.info_bg,
+                                "Turning speech into text...".to_owned(),
+                                app.busy_label.clone(),
+                            ),
                         };
-                        let caption = match app.state {
-                            EngineState::Idle => "last take",
-                            EngineState::Recording => "elapsed",
-                            EngineState::Transcribing => "uploading",
-                        };
-                        let (t_rect, _) = ui.allocate_exact_size(Vec2::new(76.0, 44.0), Sense::hover());
-                        let painter = ui.painter().with_clip_rect(ui.clip_rect());
-                        painter.text(
-                            Pos2::new(t_rect.left() + 6.0, t_rect.top() + 14.0),
-                            Align2::LEFT_CENTER,
-                            timer,
-                            FontId::new(21.0, FontFamily::Proportional),
-                            if app.state == EngineState::Recording { p.danger } else { p.text },
-                        );
-                        painter.text(
-                            Pos2::new(t_rect.left() + 6.0, t_rect.top() + 34.0),
-                            Align2::LEFT_CENTER,
-                            caption,
-                            FontId::new(10.5, FontFamily::Proportional),
-                            p.faint,
-                        );
-                    });
-                    ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        match app.state {
-                            EngineState::Idle => {
-                                let raw_label = if app.ui.raw_next { "Start raw dictation" } else { "Start dictation" };
-                                if primary_button(ui, p, raw_label).clicked() {
-                                    let raw = app.ui.raw_next;
-                                    if let Err(error) = app.start_recording(raw, true, false, None, None, None, None, crate::messages::HotkeyAction::Main) {
-                                        app.last_error = Some(error);
-                                    }
-                                }
-                                let raw_sel = app.ui.raw_next;
-                                if chip(ui, p, "Raw (skip Output)", raw_sel).clicked() {
-                                    app.ui.raw_next = !raw_sel;
-                                }
-                                if !app.settings.audio.sound_effects {
-                                    label(ui, "Tones off", 11.5, p.faint, false);
-                                }
-                            }
-                            EngineState::Recording => {
-                                if danger_button(ui, p, "Stop & transcribe").clicked() {
-                                    let _ = app.stop_recording(false, false);
-                                }
-                                let locked = app.rec_meta.as_ref().is_some_and(|m| m.locked);
-                                if chip(ui, p, if locked { "Hands-free" } else { "Hold" }, locked).clicked() {
-                                    if let Some(meta) = &mut app.rec_meta {
-                                        meta.locked = !meta.locked;
-                                    }
-                                }
-                                if ghost_button(ui, p, "Cancel (Esc)").clicked() {
-                                    let _ = app.stop_recording(true, false);
-                                }
-                            }
-                            EngineState::Transcribing => {
-                                primary_enabled(ui, p, "Transcribing…", false);
-                            }
-                        }
-                        if app.last_result.is_some()
-                            && app.state == EngineState::Idle
-                            && ghost_button(ui, p, "Paste last").clicked()
-                        {
-                            let _ = app.paste_last();
-                        }
-                    });
-                    if (app.settings.labs.live_text || app.settings.labs.faster_live_text || app.settings.labs.stop_phrase)
-                        && app.state == EngineState::Recording
-                        && !app.live_words.is_empty()
-                    {
-                        ui.add_space(4.0);
-                        let tail: String = {
-                            let chars: Vec<char> = app.live_words.chars().collect();
-                            chars[chars.len().saturating_sub(150)..].iter().collect()
-                        };
-                        Frame::new().fill(p.input).corner_radius(8).inner_margin(Margin::symmetric(10, 6)).show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.add(egui::Label::new(RichText::new(format!("live · {tail}")).size(12.0).color(p.info)).selectable(false));
-                        });
-                    }
-                });
-                ui.add_space(14.0);
-                // Route column (fixed-width allocation so text wraps inside the card)
-                ui.allocate_ui_with_layout(Vec2::new(route_width, 250.0), Layout::top_down(Align::LEFT), |ui| {
-                ui.set_width(route_width);
-                ui.set_max_width(route_width);
-                Frame::new()
-                    .fill(p.input)
-                    .stroke(Stroke::new(1.0_f32, p.border_soft))
-                    .corner_radius(12)
-                    .inner_margin(Margin::same(14))
-                    .show(ui, |ui| {
-                        let route_inner = route_width - 28.0;
-                        ui.set_width(route_inner);
-                        ui.set_max_width(route_inner);
-                        label(ui, "ROUTE FOR THIS DICTATION", 10.5, p.faint, true);
-                        ui.add_space(4.0);
-                        let language_auto = language.is_empty() || language.eq_ignore_ascii_case("auto") || language.eq_ignore_ascii_case("multi");
-                        let gemini_first = policy.smart_code_switch && language_auto && selection.provider == ProviderId::Groq;
-                        let (primary_provider, primary_model) = if gemini_first {
-                            (ProviderId::Gemini, policy.models.get(&ProviderId::Gemini).cloned().unwrap_or_else(|| "gemini-transcribe-1".into()))
-                        } else {
-                            (selection.provider.clone(), selection.model.clone())
-                        };
-                        let primary_name = catalog_model(primary_provider.clone(), &primary_model)
-                            .map(|m| m.name)
-                            .unwrap_or_else(|| primary_model.clone());
                         ui.horizontal(|ui| {
-                            pill(ui, "PRIMARY", p.on_accent, p.accent);
-                            label(ui, primary_provider.display_name(), 11.5, p.faint, false);
+                            pill(ui, chip_text, chip_fg, chip_bg);
+                            label(ui, format!("{} / {}", selection.provider.display_name(), selection.model), 11.0, p.faint, false);
                         });
                         ui.add_space(2.0);
-                        label(ui, primary_name, 17.0, p.text, true);
-                        label(
-                            ui,
-                            if gemini_first { "Auto language: Gemini first for mixed Indonesian/English" } else { "Your selected speech model" },
-                            11.5,
-                            p.muted,
-                            false,
-                        );
-                        ui.add_space(8.0);
-                        label(ui, "Fallback chain", 11.0, p.faint, true);
-                        let mut fallbacks: Vec<(ProviderId, String)> = Vec::new();
-                        let mut consider = |provider: &ProviderId| {
-                            if *provider == primary_provider || fallbacks.iter().any(|(p, _)| p == provider) {
-                                return;
-                            }
-                            let model = if gemini_first && *provider == ProviderId::Groq {
-                                selection.model.clone()
+                        label(ui, headline, 21.0, p.text, true);
+                        label(ui, subline, 11.5, p.muted, false);
+                        ui.add_space(10.0);
+                        // Transport deck: VU glass + sensitivity knob + REC key + counter.
+                        ui.horizontal(|ui| {
+                            let (vu_rect, _) = ui.allocate_exact_size(Vec2::new(180.0, 92.0), Sense::hover());
+                            let active = app.state == EngineState::Recording;
+                            let level = if active {
+                                app.level
+                            } else if app.state == EngineState::Transcribing {
+                                0.03
                             } else {
-                                policy.model_for(provider)
+                                0.06
                             };
-                            fallbacks.push((provider.clone(), model));
-                        };
-                        if gemini_first {
-                            consider(&ProviderId::Groq);
-                        }
-                        for provider in &policy.fallback_chain {
-                            consider(provider);
-                        }
-                        if fallbacks.is_empty() {
-                            label(ui, "None — single provider", 11.5, p.muted, false);
-                        }
-                        for (index, (provider, model)) in fallbacks.iter().enumerate() {
-                            let model_name = catalog_model(provider.clone(), model).map(|m| m.name).unwrap_or_else(|| model.clone());
-                            ui.horizontal(|ui| {
-                                label(ui, format!("{}", index + 1), 11.0, p.faint, false);
-                                label(ui, format!("{} · {}", provider.display_name(), model_name), 11.5, p.muted, false);
-                            });
-                        }
-                        ui.add_space(8.0);
-                        hairline(ui, p);
-                        ui.add_space(6.0);
-                        ui.horizontal(|ui| {
-                            label(ui, "Language", 12.0, p.muted, false);
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                let options = language_options();
-                                let current = language.clone();
-                                let selected_text = options.iter().find(|(v, _)| v.eq_ignore_ascii_case(&current) || (current.eq_ignore_ascii_case("auto") && v == "auto")).map(|(_, l)| l.clone()).unwrap_or_else(|| current.clone());
-                                if let Some(chosen) = combo_box(ui, p, "dictate-language", &selected_text, &options, &current, 150.0) {
-                                    app.settings.general.language = chosen;
-                                    app.save_settings();
+                            let t = ui.input(|i| i.time) as f32;
+                            if p.dark {
+                                let painter = ui.painter().with_clip_rect(ui.clip_rect().expand(2.0));
+                                radio::paint_faceplate(&painter, vu_rect, 3, Color32::from_rgb(0x12, 0x0E, 0x0A));
+                                for (sx, sy) in [(8.0, 8.0), (172.0, 8.0), (8.0, 84.0), (172.0, 84.0)] {
+                                    radio::draw_screw(&painter, vu_rect.left_top() + Vec2::new(sx, sy), 2.0);
                                 }
-                            });
-                        });
-                        ui.add_space(2.0);
-                        let mut smart = policy.smart_code_switch;
-                        setting_row(ui, p, "Smart code-switching", "Auto → Gemini first, fallback to Groq", |ui| {
-                            if toggle(ui, p, &mut smart).changed() {
-                                app.settings.routing.smart_code_switch = smart;
+                                let glass = vu_rect.shrink2(Vec2::new(13.0, 12.0));
+                                radio::draw_vu(&painter, glass, level, active, t, false);
+                            } else {
+                                // Carved wooden VU housing with a cream meter face.
+                                let painter = ui.painter().with_clip_rect(ui.clip_rect().expand(4.0));
+                                wood::draw_face(&painter, vu_rect, 10, false, false, true, wood::Tone::Inset);
+                                wood::draw_vu_light(&painter, vu_rect.shrink(5.0), level, active, t);
+                            }
+                            ui.add_space(8.0);
+                            let mut sense = app.settings.audio.sensitivity.clamp(0.0, 1.0);
+                            let knob_changed = if p.dark {
+                                radio::brass_knob(ui, 56.0, &mut sense, "SENS").changed()
+                            } else {
+                                wood::wood_knob(ui, 62.0, &mut sense, "SENS").changed()
+                            };
+                            if knob_changed {
+                                app.settings.audio.sensitivity = sense;
                                 app.save_settings();
                             }
+                            ui.add_space(6.0);
+                            let recording = app.state == EngineState::Recording;
+                            let rec_clicked = if p.dark {
+                                radio::record_key(ui, 68.0, recording).clicked()
+                            } else {
+                                wood::record_key_light(ui, 74.0, recording).clicked()
+                            };
+                            if rec_clicked {
+                                match app.state {
+                                    EngineState::Idle => {
+                                        let raw = app.ui.raw_next;
+                                        if let Err(error) = app.start_recording(
+                                            raw, true, false, None, None, None, None,
+                                            crate::messages::HotkeyAction::Main,
+                                        ) {
+                                            app.last_error = Some(error);
+                                        }
+                                    }
+                                    EngineState::Recording => {
+                                        let _ = app.stop_recording(false, false);
+                                    }
+                                    EngineState::Transcribing => {}
+                                }
+                            }
+                            ui.add_space(6.0);
+                            ui.vertical(|ui| {
+                                ui.add_space(8.0);
+                                let (counter_rect, _) = ui.allocate_exact_size(Vec2::new(116.0, 28.0), Sense::hover());
+                                let painter = ui.painter().with_clip_rect(ui.clip_rect().expand(2.0));
+                                let elapsed = match app.state {
+                                    EngineState::Recording => app.rec_started.map(|t| t.elapsed()).unwrap_or_default(),
+                                    _ => Duration::from_millis(app.last_result.as_ref().map(|r| r.duration_ms).unwrap_or(0)),
+                                };
+                                if p.dark {
+                                    radio::draw_time_counter(&painter, counter_rect.left_top() + Vec2::new(0.0, 3.0), elapsed, false, 14.0, 20.0, 1.0);
+                                } else {
+                                    // Carved wooden counter well with burnt 7-seg digits.
+                                    wood::draw_well(&painter, counter_rect, 6);
+                                    wood::draw_time_counter_light(
+                                        &painter,
+                                        counter_rect.left_top() + Vec2::new(7.0, 4.0),
+                                        elapsed,
+                                        false,
+                                        14.0,
+                                        20.0,
+                                        1.0,
+                                    );
+                                }
+                                ui.add_space(2.0);
+                                label(
+                                    ui,
+                                    match app.state {
+                                        EngineState::Idle => "LAST TAKE",
+                                        EngineState::Recording => "ELAPSED",
+                                        EngineState::Transcribing => "UPLOADING",
+                                    },
+                                    8.5,
+                                    p.faint,
+                                    true,
+                                );
+                                ui.add_space(4.0);
+                                let raw_sel = app.ui.raw_next;
+                                if chip(ui, p, if raw_sel { "RAW ON" } else { "RAW OFF" }, raw_sel).clicked() {
+                                    app.ui.raw_next = !raw_sel;
+                                }
+                            });
                         });
-                        ui.add_space(2.0);
-                        let mut boost = app.settings.output.vocabulary_boost;
-                        if boost != VocabularyBoost::Off {
-                            label(ui, format!("Vocabulary: {} terms boost recognition", app.settings.vocabulary.len()), 11.5, p.faint, false);
-                        } else {
-                            label(ui, "Vocabulary boost is off", 11.5, p.faint, false);
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            match app.state {
+                                EngineState::Idle => {
+                                    let raw_label = if app.ui.raw_next { "Start raw dictation" } else { "Start dictation" };
+                                    if primary_button(ui, p, raw_label).clicked() {
+                                        let raw = app.ui.raw_next;
+                                        if let Err(error) = app.start_recording(raw, true, false, None, None, None, None, crate::messages::HotkeyAction::Main) {
+                                            app.last_error = Some(error);
+                                        }
+                                    }
+                                    if !app.settings.audio.sound_effects {
+                                        label(ui, "Tones off", 11.0, p.faint, false);
+                                    }
+                                }
+                                EngineState::Recording => {
+                                    if danger_button(ui, p, "Stop & transcribe").clicked() {
+                                        let _ = app.stop_recording(false, false);
+                                    }
+                                    let locked = app.rec_meta.as_ref().is_some_and(|m| m.locked);
+                                    if chip(ui, p, if locked { "Hands-free" } else { "Hold" }, locked).clicked() {
+                                        if let Some(meta) = &mut app.rec_meta {
+                                            meta.locked = !meta.locked;
+                                        }
+                                    }
+                                    if ghost_button(ui, p, "Cancel (Esc)").clicked() {
+                                        let _ = app.stop_recording(true, false);
+                                    }
+                                }
+                                EngineState::Transcribing => {
+                                    primary_enabled(ui, p, "Transcribing...", false);
+                                }
+                            }
+                            if app.last_result.is_some()
+                                && app.state == EngineState::Idle
+                                && ghost_button(ui, p, "Paste last").clicked()
+                            {
+                                let _ = app.paste_last();
+                            }
+                        });
+                        ui.add_space(6.0);
+                        ui.horizontal_wrapped(|ui| {
+                            keycap(ui, p, &app.settings.general.dictation_hotkey);
+                            label(ui, "Dictate", 11.0, p.faint, false);
+                            if let Some(paste) = &app.settings.general.paste_last_hotkey {
+                                keycap(ui, p, paste);
+                                label(ui, "Paste last", 11.0, p.faint, false);
+                            }
+                            keycap(ui, p, &app.settings.general.cancel_hotkey);
+                            label(ui, "Cancel", 11.0, p.faint, false);
+                        });
+                        if (app.settings.labs.live_text || app.settings.labs.faster_live_text || app.settings.labs.stop_phrase)
+                            && app.state == EngineState::Recording
+                            && !app.live_words.is_empty()
+                        {
+                            ui.add_space(4.0);
+                            let tail: String = {
+                                let chars: Vec<char> = app.live_words.chars().collect();
+                                chars[chars.len().saturating_sub(150)..].iter().collect()
+                            };
+                            Frame::new().fill(p.input).corner_radius(3).inner_margin(Margin::symmetric(10, 6)).show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(format!("live - {tail}"))
+                                            .font(FontId::new(12.0, FontFamily::Name("serif".into())))
+                                            .color(p.info),
+                                    )
+                                    .selectable(false),
+                                );
+                            });
                         }
-                        let _ = &mut boost;
+                    });
+                    ui.add_space(14.0);
+                    // Route column (fixed-width allocation so text wraps inside the plate).
+                    ui.allocate_ui_with_layout(Vec2::new(route_width, 236.0), Layout::top_down(Align::LEFT), |ui| {
+                        ui.set_width(route_width);
+                        ui.set_max_width(route_width);
+                        Frame::new()
+                            .fill(p.input)
+                            .stroke(Stroke::new(1.0_f32, p.border_soft))
+                            .corner_radius(3)
+                            .inner_margin(Margin::same(14))
+                            .show(ui, |ui| {
+                                let route_inner = route_width - 28.0;
+                                ui.set_width(route_inner);
+                                ui.set_max_width(route_inner);
+                                label(ui, "ROUTE FOR THIS DICTATION", 9.0, p.faint, true);
+                                ui.add_space(4.0);
+                                let language_auto = language.is_empty() || language.eq_ignore_ascii_case("auto") || language.eq_ignore_ascii_case("multi");
+                                let gemini_first = policy.smart_code_switch && language_auto && selection.provider == ProviderId::Groq;
+                                let (primary_provider, primary_model) = if gemini_first {
+                                    (ProviderId::Gemini, policy.models.get(&ProviderId::Gemini).cloned().unwrap_or_else(|| "gemini-transcribe-1".into()))
+                                } else {
+                                    (selection.provider.clone(), selection.model.clone())
+                                };
+                                let primary_name = catalog_model(primary_provider.clone(), &primary_model)
+                                    .map(|m| m.name)
+                                    .unwrap_or_else(|| primary_model.clone());
+                                ui.horizontal(|ui| {
+                                    pill(ui, "PRIMARY", p.on_accent, p.amber);
+                                    label(ui, primary_provider.display_name(), 11.0, p.faint, false);
+                                });
+                                ui.add_space(2.0);
+                                label(ui, primary_name, 16.5, p.text, true);
+                                label(
+                                    ui,
+                                    if gemini_first { "Auto language: Gemini first for mixed Indonesian/English" } else { "Your selected speech model" },
+                                    11.0,
+                                    p.muted,
+                                    false,
+                                );
+                                ui.add_space(8.0);
+                                label(ui, "FALLBACK CHAIN", 9.0, p.faint, true);
+                                let mut fallbacks: Vec<(ProviderId, String)> = Vec::new();
+                                let mut consider = |provider: &ProviderId| {
+                                    if *provider == primary_provider || fallbacks.iter().any(|(p, _)| p == provider) {
+                                        return;
+                                    }
+                                    let model = if gemini_first && *provider == ProviderId::Groq {
+                                        selection.model.clone()
+                                    } else {
+                                        policy.model_for(provider)
+                                    };
+                                    fallbacks.push((provider.clone(), model));
+                                };
+                                if gemini_first {
+                                    consider(&ProviderId::Groq);
+                                }
+                                for provider in &policy.fallback_chain {
+                                    consider(provider);
+                                }
+                                if fallbacks.is_empty() {
+                                    label(ui, "None - single provider", 11.0, p.muted, false);
+                                }
+                                for (index, (provider, model)) in fallbacks.iter().enumerate() {
+                                    let model_name = catalog_model(provider.clone(), model).map(|m| m.name).unwrap_or_else(|| model.clone());
+                                    ui.horizontal(|ui| {
+                                        label(ui, format!("{}", index + 1), 10.5, p.faint, false);
+                                        label(ui, format!("{} / {}", provider.display_name(), model_name), 11.0, p.muted, false);
+                                    });
+                                }
+                                ui.add_space(8.0);
+                                hairline(ui, p);
+                                ui.add_space(6.0);
+                                ui.horizontal(|ui| {
+                                    label(ui, "Language", 11.5, p.muted, false);
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        let options = language_options();
+                                        let current = language.clone();
+                                        let selected_text = options.iter().find(|(v, _)| v.eq_ignore_ascii_case(&current) || (current.eq_ignore_ascii_case("auto") && v == "auto")).map(|(_, l)| l.clone()).unwrap_or_else(|| current.clone());
+                                        if let Some(chosen) = combo_box(ui, p, "dictate-language", &selected_text, &options, &current, 150.0) {
+                                            app.settings.general.language = chosen;
+                                            app.save_settings();
+                                        }
+                                    });
+                                });
+                                ui.add_space(2.0);
+                                let mut smart = policy.smart_code_switch;
+                                setting_row(ui, p, "Smart code-switching", "Auto -> Gemini first, fallback to Groq", |ui| {
+                                    if toggle(ui, p, &mut smart).changed() {
+                                        app.settings.routing.smart_code_switch = smart;
+                                        app.save_settings();
+                                    }
+                                });
+                                ui.add_space(2.0);
+                                if app.settings.output.vocabulary_boost != VocabularyBoost::Off {
+                                    label(ui, format!("Vocabulary: {} terms boost recognition", app.settings.vocabulary.len()), 11.0, p.faint, false);
+                                } else {
+                                    label(ui, "Vocabulary boost is off", 11.0, p.faint, false);
+                                }
+                            });
                     });
                 });
             });
-        });
+        paint_card_chrome(ui, hero_resp.response.rect, p, hero_fill, hero_stroke, true);
         ui.add_space(14.0);
+
+        // Call detection banner (ask policy).
+        if let Some((_key, label_text)) = app.ui.call_prompt.clone() {
+            if app.active_meeting.is_none() && app.meeting_recorder.is_none() {
+                tinted_card(ui, p, p.warn_bg, p.amber, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            label(ui, format!("{label_text} call detected"), 14.0, p.text, true);
+                            label(ui, "Start recording this call in Berlivo? Captions and notes are saved as a meeting.", 11.5, p.muted, false);
+                        });
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ghost_button(ui, p, "Not now").clicked() {
+                                app.ui.call_prompt = None;
+                            }
+                            if primary_button(ui, p, "Record call").clicked() {
+                                app.ui.call_prompt = None;
+                                if let Err(error) = app.start_meeting_recording() {
+                                    app.toast(error);
+                                }
+                            }
+                        });
+                    });
+                });
+                ui.add_space(12.0);
+            }
+        }
 
         // Stats strip (History stats labs)
         if app.settings.labs.history_stats && app.settings.labs.history_stats_strip {
-            let stats = app.history.stats(berlivo_core::provider::now_ms() - 30 * 86_400_000, berlivo_core::provider::now_ms(), app.settings.general.typing_wpm);
+            let now = berlivo_core::provider::now_ms();
+            let stats = app.stats_for_period(now - 30 * 86_400_000);
             stat_strip(ui, p, &stats);
             ui.add_space(14.0);
         }
-
         // Last result card
         if let Some(result) = app.last_result.clone() {
             result_card(app, ui, p, &result);
@@ -1595,44 +2579,6 @@ fn language_options() -> Vec<(String, String)> {
 fn format_duration(d: Duration) -> String {
     let secs = d.as_secs();
     format!("{:02}:{:02}", secs / 60, secs % 60)
-}
-
-fn waveform(ui: &mut Ui, p: &Palette, app: &BerlivoApp, width: f32, height: f32) {
-    let (rect, _) = ui.allocate_exact_size(
-        Vec2::new(width.min(ui.available_width()), height),
-        Sense::hover(),
-    );
-    let painter = ui.painter().with_clip_rect(rect);
-    let bars = 46usize;
-    let gap = 4.0;
-    let bar_w = ((rect.width() - gap * (bars as f32 - 1.0)) / bars as f32).max(2.0);
-    let phase = app
-        .rec_started
-        .map(|t| t.elapsed().as_secs_f32())
-        .unwrap_or(0.0);
-    for i in 0..bars {
-        let x = rect.left() + i as f32 * (bar_w + gap);
-        let base = if app.state == EngineState::Recording {
-            let wave = ((i as f32 * 0.55 + phase * 7.0).sin() * 0.5 + 0.5).abs();
-            (0.12 + app.level * 3.2 * wave).clamp(0.08, 1.0)
-        } else if app.state == EngineState::Transcribing {
-            ((i as f32 * 0.4 + phase * 5.0).sin().abs() * 0.5 + 0.15).clamp(0.1, 0.7)
-        } else {
-            0.12 + ((i as f32 * 0.7).sin().abs() * 0.1)
-        };
-        let h = (height - 6.0) * base;
-        let center_y = rect.center().y;
-        let bar = Rect::from_min_max(
-            Pos2::new(x, center_y - h / 2.0),
-            Pos2::new(x + bar_w, center_y + h / 2.0),
-        );
-        let color = match app.state {
-            EngineState::Recording => p.accent,
-            EngineState::Transcribing => p.info,
-            EngineState::Idle => p.border,
-        };
-        painter.rect_filled(bar, CornerRadius::same((bar_w / 2.0) as u8), color);
-    }
 }
 
 fn stat_strip(ui: &mut Ui, p: &Palette, stats: &berlivo_core::history::HistoryStats) {
@@ -1863,9 +2809,7 @@ fn pane_history(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette) {
 
     if app.settings.labs.history_stats && app.ui.history_show_stats {
         let now = berlivo_core::provider::now_ms();
-        let stats = app
-            .history
-            .stats(now - 30 * 86_400_000, now, app.settings.general.typing_wpm);
+        let stats = app.stats_for_period(now - 30 * 86_400_000);
         history_stats_panel(ui, p, &stats);
         ui.add_space(12.0);
     }
@@ -2211,6 +3155,32 @@ fn history_detail(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette, id: u64) {
                                 .wrap(),
                         );
                     });
+                if app.ui.history_fix_id == Some(entry.id) {
+                    ui.add_space(8.0);
+                    tinted_card(ui, p, p.card, p.accent, |ui| {
+                        label(ui, "Fix output (Output fixes lab)", 13.0, p.text, true);
+                        label(
+                            ui,
+                            "Edit the text to what you meant. The differing words are learned as a replacement rule for Global mode.",
+                            11.5,
+                            p.muted,
+                            false,
+                        );
+                        ui.add_space(4.0);
+                        let mut fix = app.ui.history_fix_text.clone();
+                        multiline_input(ui, p, &mut fix, "Corrected text", 3, ui.available_width() - 4.0);
+                        app.ui.history_fix_text = fix;
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            if primary_button(ui, p, "Save & learn").clicked() {
+                                app.apply_history_correction(entry.id);
+                            }
+                            if ghost_button(ui, p, "Cancel").clicked() {
+                                app.ui.history_fix_id = None;
+                            }
+                        });
+                    });
+                }
                 ui.add_space(10.0);
                 ui.horizontal_wrapped(|ui| {
                     if primary_button(ui, p, "Copy").clicked() {
@@ -2219,6 +3189,31 @@ fn history_detail(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette, id: u64) {
                     }
                     if secondary_button(ui, p, "Paste").clicked() {
                         app.paste_specific(text);
+                    }
+                    if entry.has_recording() {
+                        if secondary_button(ui, p, "Play").clicked() {
+                            if let Err(error) = app.play_history_audio(entry.id) {
+                                app.toast(error);
+                            }
+                        }
+                        if ghost_button(ui, p, "Stop audio").clicked() {
+                            app.stop_history_audio();
+                        }
+                        if secondary_button(ui, p, "Re-transcribe").clicked()
+                            && !app.ui.history_retranscribing
+                        {
+                            app.retranscribe_history(entry.id);
+                        }
+                    }
+                    if app.settings.labs.output_fixes
+                        && secondary_button(ui, p, "Fix output...").clicked()
+                    {
+                        app.ui.history_fix_id = if app.ui.history_fix_id == Some(entry.id) {
+                            None
+                        } else {
+                            Some(entry.id)
+                        };
+                        app.ui.history_fix_text = entry.final_text.clone();
                     }
                     if entry.has_recording()
                         && app.settings.labs.copy_dictation_audio
@@ -2557,6 +3552,58 @@ fn pane_modes(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette) {
                             }
                         }
                     });
+                    ui.add_space(6.0);
+                    label(ui, "Custom JS/TS transform (Labs › Custom transforms)", 12.0, p.muted, false);
+                    ui.horizontal(|ui| {
+                        text_input(ui, p, &mut app.ui.custom_transform, "js:C:\\scripts\\tidy.js  or  cmd:tool --flag", 320.0);
+                        if secondary_button(ui, p, "Add transform").clicked() {
+                            let t = app.ui.custom_transform.trim().to_owned();
+                            if !t.is_empty() && !app.ui.mode_editor.transformations.contains(&t) {
+                                app.ui.mode_editor.transformations.push(t);
+                                app.ui.mode_editor.dirty = true;
+                                app.ui.custom_transform.clear();
+                            }
+                        }
+                    });
+                    let custom: Vec<String> = app
+                        .ui
+                        .mode_editor
+                        .transformations
+                        .iter()
+                        .filter(|t| {
+                            t.starts_with("js:") || t.starts_with("ts:") || t.starts_with("cmd:")
+                        })
+                        .cloned()
+                        .collect();
+                    for t in custom {
+                        ui.horizontal(|ui| {
+                            pill(ui, "custom", p.amber, p.input);
+                            label(ui, &t, 11.5, p.text, false);
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ghost_button(ui, p, "Remove").clicked() {
+                                    app.ui.mode_editor.transformations.retain(|x| x != &t);
+                                    app.ui.mode_editor.dirty = true;
+                                }
+                            });
+                        });
+                    }
+                });
+                ui.add_space(10.0);
+                card(ui, p, |ui| {
+                    ui.set_width(ui.available_width());
+                    label(ui, "Speech model for this mode", 15.0, p.text, true);
+                    label(ui, "Used when Labs › App model switching is on: dictation in this app/website uses the model and language below.", 12.0, p.muted, false);
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        label(ui, "Model", 12.0, p.muted, false);
+                        if text_input(ui, p, &mut app.ui.mode_editor.speech_model, "gemini/gemini-transcribe-1 (empty = default)", 240.0).changed() {
+                            app.ui.mode_editor.dirty = true;
+                        }
+                        label(ui, "Language", 12.0, p.muted, false);
+                        if text_input(ui, p, &mut app.ui.mode_editor.speech_language, "auto", 70.0).changed() {
+                            app.ui.mode_editor.dirty = true;
+                        }
+                    });
                 });
                 ui.add_space(10.0);
                 card(ui, p, |ui| {
@@ -2672,7 +3719,12 @@ fn pane_meetings(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette) {
                 app.cancel_meeting_recording();
             }
             let elapsed = app.meeting_started.map(|t| t.elapsed()).unwrap_or_default();
-            pill(ui, &format!("REC {}", format_duration(elapsed)), p.danger, p.danger_bg);
+            pill(
+                ui,
+                &format!("REC {}", format_duration(elapsed)),
+                p.danger,
+                p.danger_bg,
+            );
             waveform_static(ui, p, app.meeting_level, 150.0, 22.0, true);
         } else if app.meeting_transcribing.is_some() {
             pill(ui, "Transcribing meeting…", p.info, p.info_bg);
@@ -2682,7 +3734,16 @@ fn pane_meetings(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette) {
                     app.ui.meeting_msg = Some(error);
                 }
             }
-            label(ui, "Records your microphone. Gemini Transcribe 1 labels speakers and handles mixed Indonesian/English.", 12.0, p.muted, false);
+            if secondary_button(ui, p, "Import audio...").clicked() {
+                app.import_audio_as_meeting();
+            }
+            label(
+                ui,
+                "You (microphone) + Them (WASAPI system audio).",
+                12.0,
+                p.muted,
+                false,
+            );
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if chip(ui, p, "Options", app.ui.meeting_selected.is_none()).clicked() {
@@ -2694,6 +3755,30 @@ fn pane_meetings(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette) {
     if let Some(message) = &app.ui.meeting_msg {
         ui.add_space(4.0);
         label(ui, message, 12.0, p.info, false);
+    }
+    if app.meeting_recorder.is_some() && !app.meeting_live_text.is_empty() {
+        ui.add_space(4.0);
+        let tail: String = {
+            let chars: Vec<char> = app.meeting_live_text.chars().collect();
+            chars[chars.len().saturating_sub(240)..].iter().collect()
+        };
+        Frame::new()
+            .fill(p.input)
+            .stroke(Stroke::new(1.0_f32, p.border_soft))
+            .corner_radius(3)
+            .inner_margin(Margin::symmetric(10, 6))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!("LIVE · {tail}"))
+                            .font(FontId::new(12.0, FontFamily::Name("serif".into())))
+                            .color(p.info),
+                    )
+                    .selectable(false)
+                    .wrap(),
+                );
+            });
     }
     ui.add_space(8.0);
 
@@ -2938,8 +4023,76 @@ fn meeting_options(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette) {
                 app.settings.labs.meeting_retranscribe = retranscribe;
                 app.save_settings();
             }
+            let mut live_transcription = app.settings.meetings.live_transcription;
+            if setting_toggle(ui, p, "Live transcription", "Transcribe short chunks during the call and show the running text above the list.", &mut live_transcription) {
+                app.settings.meetings.live_transcription = live_transcription;
+                app.save_settings();
+            }
+            let mut stop_on_end = app.settings.meetings.stop_when_call_ends;
+            if setting_toggle(ui, p, "Stop when the call ends", "Detect when the call window closes and stop the meeting recording automatically.", &mut stop_on_end) {
+                app.settings.meetings.stop_when_call_ends = stop_on_end;
+                app.save_settings();
+            }
+            let mut source_choice = app.settings.labs.meeting_audio_source_choice.clone();
+            setting_row(ui, p, "Meeting audio source", "WASAPI loopback captures what your speakers play (Them); the microphone captures You.", |ui| {
+                let options = vec![
+                    ("all".to_owned(), "Microphone + system".to_owned()),
+                    ("microphone".to_owned(), "Microphone only".to_owned()),
+                    ("system".to_owned(), "System audio only".to_owned()),
+                ];
+                let text = options.iter().find(|(v, _)| v == &source_choice).map(|(_, l)| l.clone()).unwrap_or_else(|| "Microphone + system".into());
+                if let Some(v) = combo_box(ui, p, "meeting-source", &text, &options, &source_choice, 170.0) {
+                    source_choice = v;
+                }
+            });
+            if source_choice != app.settings.labs.meeting_audio_source_choice {
+                app.settings.labs.meeting_audio_source_choice = source_choice;
+                app.settings.labs.meeting_audio_source = true;
+                app.save_settings();
+            }
+            let mut default_policy = app.settings.meetings.default_policy.clone();
+            setting_row(ui, p, "When a call is detected", "Ask shows a banner in Dictate; Always record starts a meeting automatically; Never offer ignores the call.", |ui| {
+                let options = vec![
+                    ("ask".to_owned(), "Ask".to_owned()),
+                    ("always_record".to_owned(), "Always record".to_owned()),
+                    ("never_offer".to_owned(), "Never offer".to_owned()),
+                ];
+                let text = options.iter().find(|(v, _)| v == &default_policy).map(|(_, l)| l.clone()).unwrap_or_else(|| "Ask".into());
+                if let Some(v) = combo_box(ui, p, "meeting-policy", &text, &options, &default_policy, 150.0) {
+                    default_policy = v;
+                }
+            });
+            if default_policy != app.settings.meetings.default_policy {
+                app.settings.meetings.default_policy = default_policy;
+                app.save_settings();
+            }
+            let mut radar = app.settings.labs.meeting_radar;
+            if setting_toggle(ui, p, "Meeting radar", "Toast a heads-up when a radar term or vocabulary word is heard in the live transcript.", &mut radar) {
+                app.settings.labs.meeting_radar = radar;
+                app.save_settings();
+            }
+            if app.settings.labs.meeting_radar {
+                let mut terms = app.settings.labs.meeting_radar_terms.join(", ");
+                let resp = text_input(ui, p, &mut terms, "Radar terms, comma-separated (empty = vocabulary)", ui.available_width() - 220.0);
+                if resp.changed() {
+                    app.settings.labs.meeting_radar_terms = terms.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect();
+                }
+                if resp.lost_focus() {
+                    app.save_settings();
+                }
+            }
+            let mut mute_meeting = app.settings.labs.meeting_microphone_mute;
+            if setting_toggle(ui, p, "Mute meeting microphone while dictating", "Keeps your dictation out of the meeting recording (the meeting track pauses while you dictate).", &mut mute_meeting) {
+                app.settings.labs.meeting_microphone_mute = mute_meeting;
+                app.save_settings();
+            }
+            let mut exclude = app.settings.labs.meeting_exclude_dictation;
+            if setting_toggle(ui, p, "Leave dictation out of meetings", "Same mute behaviour, grouped under Hex's meeting-exclude-dictation lab.", &mut exclude) {
+                app.settings.labs.meeting_exclude_dictation = exclude;
+                app.save_settings();
+            }
             ui.add_space(6.0);
-            label(ui, "System audio capture (WASAPI loopback for the other side of a call) is on the parity checklist as remaining work; mic-only transcripts still label speakers with Gemini diarization.", 11.5, p.faint, false);
+            label(ui, "Sources: microphone -> You, system loopback -> Them, merged by time. Call detection is heuristic (process names + call window titles).", 11.0, p.faint, false);
         });
     });
 }
@@ -3200,7 +4353,7 @@ fn pane_capture(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette) {
         tinted_card(ui, p, p.info_bg, p.info.gamma_multiply(0.35), |ui| {
             label(ui, "Screenshots on Windows — Capture", 14.0, p.text, true);
             ui.add_space(2.0);
-            label(ui, "Hex's Annotate captures video, audio and OpenCode routing. Berlivo starts with fast full-screen still captures; area/window picking and screen recording are tracked on the parity checklist as remaining work.", 12.0, p.muted, false);
+            label(ui, "Full-screen still captures with countdown, copy-only mode, clipboard copy, local history and quick-access list. Area/window picking, screen recording and the Annotate editor remain on the parity checklist.", 12.0, p.muted, false);
         });
         ui.add_space(12.0);
         card(ui, p, |ui| {
@@ -3222,6 +4375,34 @@ fn pane_capture(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette) {
             let mut copy = app.settings.capture.copy_to_clipboard;
             if setting_toggle(ui, p, "Copy to clipboard", "Places the captured image on the clipboard as PNG-compatible bitmap data.", &mut copy) {
                 app.settings.capture.copy_to_clipboard = copy;
+                app.save_settings();
+            }
+            let mut copy_only = app.settings.capture.copy_only;
+            if setting_toggle(ui, p, "Copy only (no file)", "Put the screenshot straight on the clipboard without writing a PNG or adding it to history.", &mut copy_only) {
+                app.settings.capture.copy_only = copy_only;
+                app.save_settings();
+            }
+            let mut timer = app.settings.capture.timer_seconds;
+            setting_row(ui, p, "Countdown timer", "Wait before capturing so you can arrange windows or open a menu.", |ui| {
+                let options = vec![
+                    (0u64, "No delay".to_owned()),
+                    (2, "2 seconds".to_owned()),
+                    (3, "3 seconds".to_owned()),
+                    (5, "5 seconds".to_owned()),
+                    (10, "10 seconds".to_owned()),
+                ];
+                let text = options.iter().find(|(v, _)| *v == timer).map(|(_, l)| l.clone()).unwrap_or_else(|| "No delay".into());
+                if let Some(v) = combo_box(ui, p, "capture-timer", &text, &options, &timer, 130.0) {
+                    timer = v;
+                }
+            });
+            if timer != app.settings.capture.timer_seconds {
+                app.settings.capture.timer_seconds = timer;
+                app.save_settings();
+            }
+            let mut history_on = app.settings.capture.history_enabled;
+            if setting_toggle(ui, p, "Screenshot history", "List recent captures in Capture for quick access.", &mut history_on) {
+                app.settings.capture.history_enabled = history_on;
                 app.save_settings();
             }
             ui.add_space(6.0);
@@ -3251,6 +4432,72 @@ fn pane_capture(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette) {
                 label(ui, message, 12.0, p.info, false);
             }
         });
+        if app.settings.capture.history_enabled {
+            let folder = default_capture_folder(app);
+            let mut shots: Vec<(std::path::PathBuf, u64)> = std::fs::read_dir(&folder)
+                .map(|entries| {
+                    entries
+                        .flatten()
+                        .filter_map(|e| {
+                            let path = e.path();
+                            let is_png = path
+                                .extension()
+                                .map(|x| x.to_string_lossy().eq_ignore_ascii_case("png"))
+                                .unwrap_or(false);
+                            if !is_png {
+                                return None;
+                            }
+                            let modified = e
+                                .metadata()
+                                .ok()
+                                .and_then(|m| m.modified().ok())
+                                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                                .map(|d| d.as_secs())
+                                .unwrap_or(0);
+                            Some((path, modified))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            shots.sort_by_key(|b| std::cmp::Reverse(b.1));
+            ui.add_space(12.0);
+            card(ui, p, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    label(ui, "Recent captures", 15.0, p.text, true);
+                    pill(ui, &format!("{} kept", shots.len()), p.muted, p.input);
+                });
+                ui.add_space(4.0);
+                if shots.is_empty() {
+                    label(ui, "No captures yet. Press F9 or Take screenshot now.", 12.0, p.muted, false);
+                }
+                for (path, _) in shots.iter().take(8) {
+                    let name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    ui.horizontal(|ui| {
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width() - 90.0, 28.0), Sense::click());
+                        if resp.hovered() {
+                            ui.painter().rect_filled(rect, CornerRadius::same(2), p.card_hover);
+                        }
+                        ui.painter().text(
+                            Pos2::new(rect.left() + 8.0, rect.center().y),
+                            Align2::LEFT_CENTER,
+                            name,
+                            FontId::new(12.0, FontFamily::Monospace),
+                            p.text,
+                        );
+                        if resp.clicked() {
+                            let _ = open::that(path);
+                        }
+                        if ghost_button(ui, p, "Open").clicked() {
+                            let _ = open::that(path);
+                        }
+                    });
+                }
+            });
+        }
         ui.add_space(12.0);
         card(ui, p, |ui| {
             ui.set_width(ui.available_width());
@@ -3260,6 +4507,8 @@ fn pane_capture(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette) {
                 ("Global shortcut opens a capture", "Done · F9 (configurable)", p.success),
                 ("Still screenshot saved to folder", "Done · Windows GDI, PNG", p.success),
                 ("Screenshot copied to clipboard", "Done · toggled above", p.success),
+                ("Countdown timer + copy-only", "Done · see above", p.success),
+                ("Screenshot history / quick access", "Done · recent captures", p.success),
                 ("Area / window picker", "Todo", p.warn),
                 ("Screen recording with video + mic", "Todo", p.warn),
                 ("Annotate drawing, narration & contact sheet", "Todo", p.warn),
@@ -3323,7 +4572,37 @@ fn pane_models(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette) {
             }
             ui.add_space(8.0);
             let selected = app.effective_model();
-            let catalog = speech_catalog();
+            let mut catalog = speech_catalog();
+            if app.settings.labs.picker_sort_filter {
+                let query = app.ui.models_query.trim().to_lowercase();
+                if !query.is_empty() {
+                    catalog.retain(|m| {
+                        m.name.to_lowercase().contains(&query)
+                            || m.id.to_lowercase().contains(&query)
+                            || m.description.to_lowercase().contains(&query)
+                            || m.provider.as_str().contains(&query)
+                            || m.speed_label.to_lowercase().contains(&query)
+                            || m.quality_label.to_lowercase().contains(&query)
+                    });
+                }
+                if app.ui.models_sort_az {
+                    catalog.sort_by_key(|m| m.name.to_lowercase());
+                }
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    text_input(ui, p, &mut app.ui.models_query, "Filter models by name, provider or trait...", 260.0);
+                    let sort_text = if app.ui.models_sort_az { "Sort: A-Z" } else { "Sort: Recommended" };
+                    if chip(ui, p, sort_text, app.ui.models_sort_az).clicked() {
+                        app.ui.models_sort_az = !app.ui.models_sort_az;
+                    }
+                    if !app.ui.models_query.is_empty() && ghost_button(ui, p, "Clear").clicked() {
+                        app.ui.models_query.clear();
+                    }
+                });
+                if catalog.is_empty() {
+                    label(ui, "No models match this filter.", 12.0, p.muted, false);
+                }
+            }
             ui.columns(2, |cols| {
                 for (index, model) in catalog.iter().enumerate() {
                     let col = &mut cols[index % 2];
@@ -3763,6 +5042,7 @@ fn pane_labs(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette) {
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
                 let categories = ["All", "Dictation", "Output", "Models", "Audio", "History", "Meetings", "Capture", "Vocabulary", "API", "Files", "App"];
+                let _ = &categories;
                 for cat in categories {
                     let value = if cat == "All" { None } else { Some(cat) };
                     let selected = app.ui.lab_category.as_deref() == value;
@@ -3771,6 +5051,55 @@ fn pane_labs(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette) {
                     }
                 }
             });
+        });
+        ui.add_space(10.0);
+        // HUD Lab: live tuning for the floating tape-deck HUD.
+        card(ui, p, |ui| {
+            ui.set_width(ui.available_width());
+            label(ui, "HUD Lab", 14.0, p.text, true);
+            label(ui, "Tune the floating tape-deck HUD without leaving the app. Changes apply on the next recording (or immediately for position and classic mode).", 11.5, p.muted, false);
+            ui.add_space(4.0);
+            let mut position = app.settings.general.indicator_position;
+            setting_row(ui, p, "HUD position", "Top or bottom of the primary work area, or hidden.", |ui| {
+                for (value, text) in [
+                    (IndicatorPosition::Top, "Top"),
+                    (IndicatorPosition::Bottom, "Bottom"),
+                    (IndicatorPosition::Hidden, "Hidden"),
+                ] {
+                    if chip(ui, p, text, position == value).clicked() {
+                        position = value;
+                    }
+                }
+            });
+            if position != app.settings.general.indicator_position {
+                app.settings.general.indicator_position = position;
+                app.save_settings();
+            }
+            let mut classic = app.settings.labs.classic_indicator;
+            if setting_toggle(ui, p, "Classic slim bar", "Small 300x44 wood strip instead of the full tape-deck HUD.", &mut classic) {
+                app.settings.labs.classic_indicator = classic;
+                app.save_settings();
+            }
+            let mut live = app.settings.labs.live_text;
+            if setting_toggle(ui, p, "Live transcript tail", "Periodic cloud chunk snapshots appear in the HUD live-text line while recording.", &mut live) {
+                app.settings.labs.live_text = live;
+                app.save_settings();
+            }
+            let mut faster = app.settings.labs.faster_live_text;
+            if setting_toggle(ui, p, "Faster live text", "Requests live chunks more often (higher quota use).", &mut faster) {
+                app.settings.labs.faster_live_text = faster;
+                app.save_settings();
+            }
+            let mut stop_phrase = app.settings.labs.stop_phrase;
+            if setting_toggle(ui, p, "Stop phrase", "Saying the stop phrase ends the recording after the next snapshot.", &mut stop_phrase) {
+                app.settings.labs.stop_phrase = stop_phrase;
+                app.save_settings();
+            }
+            let mut sfx = app.settings.audio.sound_effects;
+            if setting_toggle(ui, p, "Sound feedback", "Synthesized tape/wood clicks for start, stop, cancel and errors (Settings › Sound set).", &mut sfx) {
+                app.settings.audio.sound_effects = sfx;
+                app.save_settings();
+            }
         });
         ui.add_space(10.0);
         let search = app.ui.lab_search.trim().to_lowercase();
@@ -4093,6 +5422,76 @@ fn lab_inline_options(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette, id: &str) 
         "live-text" | "faster-live-text" => {
             label(ui, "Cloud live text sends periodic chunk snapshots to your speech provider; expect a few seconds of lag and extra quota use.", 11.0, p.faint, false);
         }
+        "keyboard-model-switching" => {
+            let current = crate::platform::foreground_keyboard_layout()
+                .unwrap_or_else(|| "unavailable".into());
+            label(ui, format!("Foreground keyboard layout now: {current}. Format the layout as hex, e.g. 0x0409 (en-US) or 0x0411 (ja-JP)."), 11.0, p.muted, false);
+            let mappings: Vec<(String, berlivo_core::settings::ModelSwitchOther)> = app
+                .settings
+                .labs
+                .keyboard_model_switching_mappings
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            for (layout, mapping) in mappings {
+                ui.horizontal(|ui| {
+                    pill(ui, &layout, p.amber, p.input);
+                    label(ui, &mapping.model, 11.5, p.text, false);
+                    label(ui, format!("/ {}", mapping.language), 11.0, p.muted, false);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ghost_button(ui, p, "Remove").clicked() {
+                            app.settings
+                                .labs
+                                .keyboard_model_switching_mappings
+                                .remove(&layout);
+                            changed = true;
+                        }
+                    });
+                });
+            }
+            ui.horizontal(|ui| {
+                text_input(ui, p, &mut app.ui.keyboard_layout_input, "0x0409", 70.0);
+                text_input(
+                    ui,
+                    p,
+                    &mut app.ui.keyboard_model_input,
+                    "gemini/gemini-transcribe-1",
+                    190.0,
+                );
+                text_input(ui, p, &mut app.ui.keyboard_language_input, "id", 50.0);
+                if secondary_button(ui, p, "Add mapping").clicked() {
+                    let layout = app.ui.keyboard_layout_input.trim().to_owned();
+                    let model = app.ui.keyboard_model_input.trim().to_owned();
+                    if !layout.is_empty() && !model.is_empty() {
+                        let language = if app.ui.keyboard_language_input.trim().is_empty() {
+                            "auto".to_owned()
+                        } else {
+                            app.ui.keyboard_language_input.trim().to_owned()
+                        };
+                        app.settings.labs.keyboard_model_switching_mappings.insert(
+                            layout,
+                            berlivo_core::settings::ModelSwitchOther { model, language },
+                        );
+                        app.ui.keyboard_layout_input.clear();
+                        app.ui.keyboard_model_input.clear();
+                        app.ui.keyboard_language_input.clear();
+                        changed = true;
+                    }
+                }
+            });
+        }
+        "custom-transforms" => {
+            label(ui, "Add js:<file>, ts:<file> or cmd:<program> transforms in Modes › Transformations › Custom JS/TS transform. Each receives the text on stdin and returns the new text on stdout (5 s timeout, fails open).", 11.0, p.faint, false);
+        }
+        "keep-cancelled-words" => {
+            label(ui, "Cancelled recordings are transcribed in the background, saved in History with kind cancelled (never pasted), and counted in stats.", 11.0, p.faint, false);
+        }
+        "output-fixes" => {
+            label(ui, "Open a dictation in History and choose Fix output... to edit the text and learn the differing words as a Global replacement.", 11.0, p.faint, false);
+        }
+        "share-shortcut" => {
+            label(ui, "Trigger chords still activate Berlivo but pass through to the focused app while no recording is active. The cancel key stays swallowed while recording.", 11.0, p.faint, false);
+        }
         "windows-proxy-sign-in" => {}
         _ => {}
     }
@@ -4223,6 +5622,21 @@ fn pane_settings(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette) {
                 }
                 label(ui, format!("{:.0}%", volume * 100.0), 12.0, p.muted, false);
             });
+            let mut sensitivity = app.settings.audio.sensitivity.clamp(0.0, 1.0);
+            setting_row(ui, p, "Input sensitivity", "Drives the VU meter and waveform display (same as the brass SENS knob).", |ui| {
+                if ui.add(egui::Slider::new(&mut sensitivity, 0.0..=1.0).show_value(false)).changed() {
+                    app.settings.audio.sensitivity = sensitivity;
+                    change = true;
+                }
+                label(ui, format!("{:.0}%", sensitivity * 100.0), 12.0, p.muted, false);
+            });
+            let mut tail_ms = app.settings.audio.release_tail_ms as i64;
+            setting_row(ui, p, "Release tail", "Extra audio kept after releasing the shortcut (pre-roll of 320 ms is always captured).", |ui| {
+                if ui.add(egui::DragValue::new(&mut tail_ms).range(0..=1500).suffix(" ms")).changed() {
+                    app.settings.audio.release_tail_ms = tail_ms.max(0) as u64;
+                    change = true;
+                }
+            });
             let themes = ["classic", "soft", "rise_and_fall", "wood", "analog", "thock", "click", "signature"];
             let current_theme = app.settings.audio.sound_theme.clone();
             setting_row(ui, p, "Sound set", "Rise and fall needs Labs › Rise and fall sounds on; otherwise it falls back to Classic.", |ui| {
@@ -4248,7 +5662,7 @@ fn pane_settings(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette) {
                     app.settings.audio.recording_audio_behavior = v;
                     change = true;
                 }
-                label(ui, "Audio ducking/muting is saved for the Windows audio integration; it does not change system volume yet.", 11.0, p.faint, false);
+                label(ui, "Uses WASAPI endpoint volume (duck/mute) or the media Play/Pause key; restored when dictation ends.", 11.0, p.faint, false);
             });
             ui.add_space(4.0);
             label(ui, "Microphone level meter test", 12.0, p.muted, false);
@@ -4294,6 +5708,28 @@ fn pane_settings(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette) {
                     change = true;
                 }
             });
+            let mut script = app.settings.output.chinese_script.clone();
+            setting_row(ui, p, "Chinese script", "Convert Chinese transcripts to Simplified, Traditional (Taiwan) or Traditional (Hong Kong).", |ui| {
+                let options = vec![
+                    ("none".to_owned(), "Leave as spoken".to_owned()),
+                    ("simplified".to_owned(), "Simplified".to_owned()),
+                    ("traditional_tw".to_owned(), "Traditional (Taiwan)".to_owned()),
+                    ("traditional_hk".to_owned(), "Traditional (Hong Kong)".to_owned()),
+                ];
+                let text = options.iter().find(|(v, _)| v == &script).map(|(_, l)| l.clone()).unwrap_or_else(|| "Leave as spoken".into());
+                if let Some(v) = combo_box(ui, p, "chinese-script", &text, &options, &script, 190.0) {
+                    script = v;
+                }
+            });
+            if script != app.settings.output.chinese_script {
+                app.settings.output.chinese_script = script;
+                change = true;
+            }
+            let mut smart_spacing = app.settings.output.smart_spacing;
+            if setting_toggle(ui, p, "Smart spacing", "Scratchpad inserts get a leading space after an existing word. External apps rely on their own caret context.", &mut smart_spacing) {
+                app.settings.output.smart_spacing = smart_spacing;
+                change = true;
+            }
             if change {
                 app.save_settings();
             }
@@ -4357,7 +5793,7 @@ fn pane_settings(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette) {
                 app.save_settings();
             }
             let mut indicator = app.settings.general.indicator_position;
-            setting_row(ui, p, "Dictation HUD position", "Where the recording indicator appears on screen. Berlivo draws its HUD in the main window / tray status.", |ui| {
+            setting_row(ui, p, "Dictation HUD position", "Where the floating tape-deck HUD appears on screen. Click its stop/cancel keys freely; focus returns before paste.", |ui| {
                 let options = vec![
                     (IndicatorPosition::Top, "Top".to_owned()),
                     (IndicatorPosition::Bottom, "Bottom".to_owned()),
@@ -4373,7 +5809,7 @@ fn pane_settings(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette) {
                 app.save_settings();
             }
             let mut theme = app.settings.general.theme;
-            setting_row(ui, p, "Appearance", "System follows Windows' light/dark app mode.", |ui| {
+            setting_row(ui, p, "Appearance", "Dark oak is the primary theme; the light aged-paper theme is opt-in (Follow system resolves to Dark).", |ui| {
                 let options = vec![
                     (ThemeChoice::System, "Follow system".to_owned()),
                     (ThemeChoice::Dark, "Dark".to_owned()),
@@ -4506,8 +5942,8 @@ fn waveform_static(ui: &mut Ui, p: &Palette, level: f32, width: f32, height: f32
         );
         painter.rect_filled(
             bar,
-            CornerRadius::same((bar_w / 2.0) as u8),
-            if active { p.accent } else { p.border },
+            CornerRadius::same(1),
+            if active { p.amber } else { p.border },
         );
     }
 }
@@ -4665,6 +6101,61 @@ fn pane_about(app: &mut BerlivoApp, ui: &mut Ui, p: &Palette) {
             });
             ui.add_space(6.0);
             label(ui, "CLI: `berlivo status`, `berlivo transcribe file.wav`, `berlivo quota`, `berlivo history --since 7d --json`, `berlivo meetings show latest --md`, `berlivo mcp`.", 11.5, p.faint, false);
+        });
+        ui.add_space(12.0);
+        card(ui, p, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                label(ui, "What's new", 15.0, p.text, true);
+                pill(ui, &format!("v{VERSION}"), p.amber, p.input);
+            });
+            ui.add_space(4.0);
+            for (heading, body) in [
+                ("Vintage field-recorder redesign", "Dark-oak cabinet rail, brass nameplate, aged-paper pane labels, smoked faceplates and custom-drawn transport keys, VU glass, 7-segment counters, brass knobs and switches."),
+                ("Interactive tape-deck HUD", "The floating HUD is now a clickable 460x92 tape deck: live VU, REC/FREE/PROC/MEET states, amber counter, waveform, live transcript tail, Stop/Cancel keys, hands-free rocker and RAW switch. Clicking it restores focus to your app before pasting."),
+                ("Meetings: You/Them + live text", "WASAPI loopback captures system audio for the other side of a call, merged with your microphone into You/Them turns. Live transcription chunks, call detection with policies, call-ended auto-stop, radar terms, audio-source choice, audio import and live mic muting."),
+                ("Dictation runtime", "Warm microphone pre-roll and release tail, WASAPI duck/mute/pause audio, double-tap-only, shared shortcut pass-through, keyboard-layout and per-app model switching, synthesized sound sets, keep cancelled words, History playback + re-transcription + learned Output fixes, Chinese script conversion, JS/TS transforms."),
+                ("API and capture", "Local API adds /dictations, /transcriptions, /models, /streams and /control. Capture adds countdown, copy-only, and a recent-captures list."),
+            ] {
+                label(ui, heading, 13.0, p.text, true);
+                label(ui, body, 11.5, p.muted, false);
+                ui.add_space(4.0);
+            }
+            label(ui, "Still tracked honestly on docs/parity-checklist.md: area/window capture picker, video recording and the Annotate editor, streaming SSE events, and some macOS-only Hex labs.", 11.0, p.faint, false);
+        });
+        ui.add_space(12.0);
+        card(ui, p, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                label(ui, "Activity", 15.0, p.text, true);
+                pill(ui, &format!("{} events", app.recent_events.len()), p.muted, p.input);
+                text_input(ui, p, &mut app.ui.activity_filter, "Filter activity (meeting, dictation, capture...)", 220.0);
+            });
+            ui.add_space(4.0);
+            let filter = app.ui.activity_filter.trim().to_lowercase();
+            let events: Vec<(i64, String, String)> = app
+                .recent_events
+                .iter()
+                .rev()
+                .filter(|(_, kind, message)| {
+                    filter.is_empty()
+                        || kind.to_lowercase().contains(&filter)
+                        || message.to_lowercase().contains(&filter)
+                })
+                .take(18)
+                .cloned()
+                .collect();
+            if events.is_empty() {
+                label(ui, "No activity yet.", 12.0, p.muted, false);
+            }
+            for (ts, kind, message) in events {
+                ui.horizontal(|ui| {
+                    pill(ui, &kind, p.info, p.input);
+                    label(ui, format_local(ts), 10.5, p.faint, false);
+                    label(ui, message, 11.5, p.text, false);
+                });
+            }
+            label(ui, "Full log: data\\logs\\berlivo.ndjson", 10.5, p.faint, false);
         });
     });
 }

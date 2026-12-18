@@ -8,6 +8,7 @@ mod hotkeys;
 mod messages;
 mod platform;
 mod tray;
+mod windows_audio;
 
 use clap::Parser;
 use eframe::egui;
@@ -87,6 +88,7 @@ fn self_test(paths: &berlivo_core::AppPaths, wav_path: &std::path::Path) -> anyh
         provider_vocabulary: provider_vocab,
         quota_path: paths.quota_file.clone(),
         settings: settings.clone(),
+        cancelled: false,
     };
     let (tx, rx) = std::sync::mpsc::channel();
     engine::run_dictation(job, tx);

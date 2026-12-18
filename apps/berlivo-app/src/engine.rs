@@ -49,6 +49,7 @@ pub struct DictationDone {
     pub print_only: bool,
     pub error: Option<String>,
     pub no_speech: bool,
+    pub cancelled: bool,
 }
 
 /// Everything a dictation worker needs (owned, `Send`).
@@ -73,6 +74,8 @@ pub struct DictationJob {
     pub cleanup_model: ModelSelection,
     pub provider_vocabulary: Vec<String>,
     pub quota_path: PathBuf,
+    /// Cancelled recording kept only because Labs › Keep cancelled words is on.
+    pub cancelled: bool,
 }
 
 /// Messages sent from background workers back to the GUI thread.
@@ -95,13 +98,30 @@ pub enum WorkerEvent {
     ModelsRefreshed(Vec<(String, Result<usize, String>)>),
     CaptureDone(Result<std::path::PathBuf, String>),
     MeetingRetranscribed(Result<String, String>),
+    MeetingLive {
+        meeting_id: String,
+        start_ms: u64,
+        text: String,
+        error: Option<String>,
+    },
+    MeetingImported(Result<String, String>),
+    /// A kept History recording was re-transcribed with the current model.
+    HistoryRetranscribed {
+        id: u64,
+        result: Result<(String, String, String, String, Option<String>, u64), String>,
+    },
 }
 
 /// A processed meeting transcription from the background worker.
 pub struct MeetingFinished {
     pub meeting_id: String,
     pub transcription: Option<ProviderTranscription>,
+    #[allow(dead_code)]
+    pub system_transcription: Option<ProviderTranscription>,
+    /// Final merged You/Them turn list from both tracks.
+    pub segments: Vec<berlivo_core::meetings::MeetingSegment>,
     pub wav: Vec<u8>,
+    pub system_wav: Option<Vec<u8>>,
     pub notes: Option<berlivo_core::meetings::MeetingNotes>,
     pub summary_provider: Option<String>,
     pub error: Option<String>,
@@ -175,6 +195,7 @@ pub fn run_dictation(job: DictationJob, tx: Sender<WorkerEvent>) {
         cleanup_model,
         provider_vocabulary,
         quota_path,
+        cancelled,
     } = job;
     let base = DictationDone {
         raw_text: String::new(),
@@ -198,6 +219,7 @@ pub fn run_dictation(job: DictationJob, tx: Sender<WorkerEvent>) {
         print_only,
         error: None,
         no_speech: false,
+        cancelled,
     };
     let (wav, effective_ms, trimmed_ms) = match audio.to_wav_16k(skip_pauses) {
         Ok(v) => v,
@@ -341,6 +363,7 @@ pub fn run_dictation(job: DictationJob, tx: Sender<WorkerEvent>) {
         print_only,
         error: None,
         no_speech: false,
+        cancelled,
     };
     let _ = tx.send(WorkerEvent::DictationFinished(Box::new(done)));
 }
@@ -396,10 +419,39 @@ pub fn run_live_chunk(
     }
 }
 
-/// Transcribe a recorded meeting (and summarize it when configured).
+fn merge_meeting_segments(
+    mut segments: Vec<berlivo_core::meetings::MeetingSegment>,
+) -> Vec<berlivo_core::meetings::MeetingSegment> {
+    segments.sort_by_key(|s| s.start_ms);
+    let mut out: Vec<berlivo_core::meetings::MeetingSegment> = Vec::new();
+    for segment in segments {
+        if segment.text.trim().is_empty() {
+            continue;
+        }
+        if let Some(last) = out.last_mut() {
+            if last.speaker == segment.speaker
+                && segment.start_ms.saturating_sub(last.end_ms) < 1500
+            {
+                if !last.text.ends_with(' ') {
+                    last.text.push(' ');
+                }
+                last.text.push_str(segment.text.trim());
+                last.end_ms = segment.end_ms.max(last.end_ms);
+                continue;
+            }
+        }
+        out.push(segment);
+    }
+    out
+}
+
+/// Transcribe a recorded meeting: microphone track -> "You", system-audio
+/// loopback track -> "Them"/Gemini speaker labels, merged by timeline offset.
+#[allow(clippy::too_many_arguments)]
 pub fn run_meeting(
     meeting_id: String,
     audio: RecordedAudio,
+    system_audio: Option<RecordedAudio>,
     settings: Settings,
     secrets: Secrets,
     language: Option<String>,
@@ -407,59 +459,145 @@ pub fn run_meeting(
     quota_path: PathBuf,
     tx: Sender<WorkerEvent>,
 ) {
-    let Ok((wav, duration_ms, _)) = audio.to_wav_16k(false) else {
+    let fail = |meeting_id: String, error: String| {
         let _ = tx.send(WorkerEvent::MeetingFinished(Box::new(MeetingFinished {
             meeting_id,
             transcription: None,
+            system_transcription: None,
+            segments: Vec::new(),
             wav: Vec::new(),
+            system_wav: None,
             notes: None,
             summary_provider: None,
-            error: Some("could not encode the meeting audio".into()),
+            error: Some(error),
         })));
-        return;
     };
+    let (wav, duration_ms, _) = match audio.to_wav_16k(false) {
+        Ok(value) => value,
+        Err(error) => {
+            return fail(
+                meeting_id,
+                format!("could not encode the meeting audio: {error}"),
+            )
+        }
+    };
+    // Only keep a system track that actually has some audible signal; loopback
+    // on a silent output device produces pure zeros.
+    let system_encoded: Option<(Vec<u8>, u64)> = system_audio.and_then(|sys| {
+        let rms = berlivo_core::audio::rms_level(&berlivo_core::audio::downmix(
+            &sys.samples,
+            sys.channels,
+        ));
+        if rms < 0.0002 || sys.duration_ms() < 400 {
+            return None;
+        }
+        sys.to_wav_16k(false).ok().map(|(wav, ms, _)| (wav, ms))
+    });
     let harness = Harness::new(settings.harness_policy(), secrets.clone(), Some(quota_path));
-    let request = SttRequest {
+    let vocabulary_for_prompt = vocabulary.clone();
+    let mic_request = SttRequest {
         audio: wav.clone(),
-        filename: "meeting.wav".into(),
+        filename: "meeting-mic.wav".into(),
         model: String::new(),
         language: provider_language(language.as_deref()),
         language_hints: Vec::new(),
         prompt: None,
         vocabulary,
-        timestamps: settings.meetings.diarization,
-        diarize: settings.meetings.diarization,
+        timestamps: true,
+        diarize: false,
         mode: TranscriptionMode::Verbatim,
         duration_ms,
     };
-    let outcome = match harness.transcribe(request) {
+    let mic_outcome = match harness.transcribe(mic_request) {
         Ok(outcome) => outcome.result,
-        Err(error) => {
-            let _ = tx.send(WorkerEvent::MeetingFinished(Box::new(MeetingFinished {
-                meeting_id,
-                transcription: None,
-                wav,
-                notes: None,
-                summary_provider: None,
-                error: Some(short_error(error)),
-            })));
-            return;
-        }
+        Err(error) => return fail(meeting_id, short_error(error)),
     };
+    let system_outcome = system_encoded.as_ref().and_then(|(sys_wav, sys_ms)| {
+        let request = SttRequest {
+            audio: sys_wav.clone(),
+            filename: "meeting-system.wav".into(),
+            model: String::new(),
+            language: provider_language(language.as_deref()),
+            language_hints: Vec::new(),
+            prompt: None,
+            vocabulary: vocabulary_for_prompt,
+            timestamps: true,
+            diarize: settings.meetings.diarization,
+            mode: TranscriptionMode::Verbatim,
+            duration_ms: *sys_ms,
+        };
+        harness
+            .transcribe(request)
+            .ok()
+            .map(|outcome| outcome.result)
+    });
+
+    let mut segments =
+        berlivo_core::meetings::segments_from_provider(&mic_outcome, false, "microphone");
+    for segment in &mut segments {
+        segment.speaker = "You".into();
+    }
+    if let Some(system) = &system_outcome {
+        let mut remote: Vec<berlivo_core::meetings::MeetingSegment> =
+            if settings.meetings.diarization && !system.segments.is_empty() {
+                system
+                    .segments
+                    .iter()
+                    .filter(|s| !s.text.trim().is_empty())
+                    .map(|s| berlivo_core::meetings::MeetingSegment {
+                        speaker: s
+                            .speaker
+                            .as_deref()
+                            .map(berlivo_core::meetings::normalize_speaker)
+                            .unwrap_or_else(|| "Them".into()),
+                        start_ms: s.start_ms,
+                        end_ms: s.end_ms,
+                        text: s.text.trim().to_owned(),
+                    })
+                    .collect()
+            } else if !system.text.trim().is_empty() {
+                let sys_ms = system_encoded
+                    .as_ref()
+                    .map(|(_, ms)| *ms)
+                    .unwrap_or(duration_ms);
+                vec![berlivo_core::meetings::MeetingSegment {
+                    speaker: if system
+                        .segments
+                        .first()
+                        .and_then(|s| s.speaker.as_deref())
+                        .is_some()
+                        && settings.meetings.diarization
+                    {
+                        system
+                            .segments
+                            .first()
+                            .and_then(|s| s.speaker.as_deref())
+                            .map(berlivo_core::meetings::normalize_speaker)
+                            .unwrap_or_else(|| "Them".into())
+                    } else {
+                        "Them".into()
+                    },
+                    start_ms: 0,
+                    end_ms: sys_ms,
+                    text: system.text.trim().to_owned(),
+                }]
+            } else {
+                Vec::new()
+            };
+        segments.append(&mut remote);
+    }
+    let merged = merge_meeting_segments(segments);
     let mut notes = None;
     let mut summary_provider = None;
+    let mut summary_model_used = None;
     if settings.meetings.summaries == berlivo_core::settings::SummariesMode::Cloud
-        && !outcome.text.trim().is_empty()
+        && !merged.is_empty()
     {
         let temp = berlivo_core::meetings::Meeting {
             id: meeting_id.clone(),
             title: String::new(),
             duration_ms,
-            segments: berlivo_core::meetings::segments_from_provider(
-                &outcome,
-                settings.meetings.diarization,
-                "microphone",
-            ),
+            segments: merged.clone(),
             ..Default::default()
         };
         if let Ok((parsed, llm)) =
@@ -468,19 +606,72 @@ pub fn run_meeting(
             if parsed.title.is_some() || parsed.notes.is_some() || !parsed.chapters.is_empty() {
                 notes = Some(parsed);
                 summary_provider = Some(llm.provider.as_str().to_owned());
+                summary_model_used = Some(llm.model);
             }
         }
     }
+    let _ = summary_model_used;
     let _ = tx.send(WorkerEvent::MeetingFinished(Box::new(MeetingFinished {
         meeting_id,
-        transcription: Some(outcome),
+        transcription: Some(mic_outcome),
+        system_transcription: system_outcome,
+        segments: merged,
         wav,
+        system_wav: system_encoded.map(|(bytes, _)| bytes),
         notes,
         summary_provider,
         error: None,
     })));
 }
 
+/// Transcribe one delta chunk of a live meeting recording (mic track).
+#[allow(clippy::too_many_arguments)]
+pub fn run_meeting_live(
+    meeting_id: String,
+    start_ms: u64,
+    audio: RecordedAudio,
+    settings: Settings,
+    secrets: Secrets,
+    language: Option<String>,
+    quota_path: PathBuf,
+    tx: Sender<WorkerEvent>,
+) {
+    let Ok((wav, duration_ms, _)) = audio.to_wav_16k(false) else {
+        return;
+    };
+    let harness = Harness::new(settings.harness_policy(), secrets, Some(quota_path));
+    let request = SttRequest {
+        audio: wav,
+        filename: "meeting-live.wav".into(),
+        model: String::new(),
+        language: provider_language(language.as_deref()),
+        language_hints: Vec::new(),
+        prompt: None,
+        vocabulary: Vec::new(),
+        timestamps: false,
+        diarize: false,
+        mode: TranscriptionMode::Verbatim,
+        duration_ms,
+    };
+    match harness.transcribe(request) {
+        Ok(outcome) => {
+            let _ = tx.send(WorkerEvent::MeetingLive {
+                meeting_id,
+                start_ms,
+                text: outcome.result.text.trim().to_owned(),
+                error: None,
+            });
+        }
+        Err(error) => {
+            let _ = tx.send(WorkerEvent::MeetingLive {
+                meeting_id,
+                start_ms,
+                text: String::new(),
+                error: Some(short_error(error)),
+            });
+        }
+    }
+}
 /// Helper: read a WAV file into a `RecordedAudio` for tests.
 pub fn wav_to_recorded(wav: &[u8]) -> anyhow::Result<RecordedAudio> {
     let decoded = berlivo_core::audio::decode_wav(wav)?;

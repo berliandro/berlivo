@@ -547,6 +547,148 @@ pub fn parse_until(value: &str) -> Option<i64> {
     None
 }
 
+/// Daily counts that outlive History retention (stored in `usage.json`).
+/// Only counts are stored: no text, app names or audio.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UsageRollup {
+    pub version: u32,
+    pub days: BTreeMap<String, UsageRollupDay>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct UsageRollupDay {
+    pub dictations: usize,
+    pub words: usize,
+    pub duration_ms: u64,
+}
+
+/// Snapshot of rollup-backed metrics for a period.
+#[derive(Clone, Debug, Default)]
+pub struct RollupOverlay {
+    pub dictations: usize,
+    pub words: usize,
+    pub time_saved_minutes: f64,
+    pub heatmap: Vec<HeatDay>,
+    pub current_streak: usize,
+    pub longest_streak: usize,
+}
+
+impl UsageRollup {
+    pub fn load(path: &Path) -> Self {
+        std::fs::read(path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self, path: &Path) -> Result<()> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
+        std::fs::rename(&tmp, path)?;
+        Ok(())
+    }
+
+    /// Record one dictation's counts on its local calendar day.
+    pub fn record(&mut self, timestamp_ms: i64, words: usize, duration_ms: u64) {
+        self.version = 1;
+        if let Some(dt) = Local.timestamp_millis_opt(timestamp_ms).single() {
+            let key = format!("{:04}-{:02}-{:02}", dt.year(), dt.month(), dt.day());
+            let day = self.days.entry(key).or_default();
+            day.dictations += 1;
+            day.words += words;
+            day.duration_ms += duration_ms;
+        }
+        // Keep roughly 13 months of daily counts.
+        let cutoff = (Local::now().date_naive() - chrono::Duration::days(400))
+            .format("%Y-%m-%d")
+            .to_string();
+        self.days.retain(|date, _| date >= &cutoff);
+    }
+
+    /// Compute the metrics that outlive retention for entries since `since_ms`.
+    pub fn overlay(&self, since_ms: i64, typing_wpm: u32) -> RollupOverlay {
+        let mut out = RollupOverlay::default();
+        let mut total_duration_ms = 0u64;
+        let mut in_period: BTreeMap<String, DayStats> = BTreeMap::new();
+        for (date, day) in &self.days {
+            let Some(ndt) = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").ok() else {
+                continue;
+            };
+            let Some(day_start) = Local
+                .from_local_datetime(&ndt.and_hms_opt(0, 0, 0).unwrap_or_default())
+                .single()
+            else {
+                continue;
+            };
+            if day_start.timestamp_millis() >= since_ms {
+                out.dictations += day.dictations;
+                out.words += day.words;
+                total_duration_ms += day.duration_ms;
+                in_period.insert(
+                    date.clone(),
+                    DayStats {
+                        dictations: day.dictations,
+                        words: day.words,
+                    },
+                );
+            }
+        }
+        let typing_minutes = if typing_wpm > 0 {
+            out.words as f64 / f64::from(typing_wpm)
+        } else {
+            0.0
+        };
+        out.time_saved_minutes = (typing_minutes - total_duration_ms as f64 / 60_000.0).max(0.0);
+        out.heatmap = in_period
+            .iter()
+            .map(|(date, d)| HeatDay {
+                date: date.clone(),
+                dictations: d.dictations,
+                words: d.words,
+            })
+            .collect();
+        let (current, longest) = streak(&in_period);
+        out.current_streak = current;
+        out.longest_streak = longest;
+        out
+    }
+}
+
+impl HistoryStore {
+    /// Like [`HistoryStore::stats`] but overlays text-free lifetime counts from
+    /// `usage.json` when History stats is on, so totals/heatmap survive pruning.
+    pub fn stats_with_rollup(
+        &self,
+        since_ms: i64,
+        now: i64,
+        typing_wpm: u32,
+        rollup: Option<&UsageRollup>,
+    ) -> HistoryStats {
+        let mut stats = self.stats(since_ms, now, typing_wpm);
+        if let Some(rollup) = rollup {
+            let overlay = rollup.overlay(since_ms, typing_wpm);
+            if overlay.dictations >= stats.total_dictations {
+                stats.total_dictations = overlay.dictations;
+                stats.total_words = overlay.words;
+                stats.avg_words = if overlay.dictations > 0 {
+                    overlay.words as f64 / overlay.dictations as f64
+                } else {
+                    0.0
+                };
+                stats.time_saved_minutes = overlay.time_saved_minutes;
+                stats.heatmap = overlay.heatmap;
+                stats.current_streak = overlay.current_streak;
+                stats.longest_streak = overlay.longest_streak;
+            }
+        }
+        stats
+    }
+}
+
 /// Load history, pruning with the retained retention and caps first. Used by
 /// read-only commands and the app.
 pub fn load_pruned(
@@ -692,6 +834,32 @@ mod tests {
         assert!(stats.speaking_wpm > 0.0);
         assert!(stats.time_saved_minutes > 0.0);
         assert_eq!(stats.current_streak, 1);
+    }
+
+    #[test]
+    fn usage_rollup_keeps_counts_after_history_is_cleared() {
+        let mut rollup = UsageRollup::default();
+        let now = now_ms();
+        rollup.record(now - 1_000, 12, 4_000);
+        rollup.record(now - 500, 8, 2_000);
+        rollup.record(now - 40 * 86_400_000, 5, 3_000);
+        let overlay = rollup.overlay(now - 30 * 86_400_000, 40);
+        assert_eq!(overlay.dictations, 2);
+        assert_eq!(overlay.words, 20);
+        assert!(overlay.time_saved_minutes > 0.0);
+        assert_eq!(overlay.heatmap.len(), 1);
+        // Even with an empty (pruned) history, stats still show the rollup totals.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let paths = AppPaths::from_roots(dir.path().join("data"), dir.path().join("local"));
+        let store = HistoryStore::load(&paths);
+        let stats = store.stats_with_rollup(now - 30 * 86_400_000, now, 40, Some(&rollup));
+        assert_eq!(stats.total_dictations, 2);
+        assert_eq!(stats.total_words, 20);
+        let day = &rollup.days[&{
+            let dt = Local.timestamp_millis_opt(now - 1000).single().expect("dt");
+            format!("{:04}-{:02}-{:02}", dt.year(), dt.month(), dt.day())
+        }];
+        assert_eq!(day.dictations, 2);
     }
 
     #[test]

@@ -251,6 +251,8 @@ struct HookState {
     pressed: Vec<u16>,
     double_tap_lock: bool,
     hold_through_keys: bool,
+    /// Share trigger chords with other apps instead of swallowing them.
+    share_shortcut: bool,
     tx: Sender<AppCommand>,
 }
 
@@ -471,7 +473,13 @@ unsafe extern "system" fn keyboard_proc(
                 }
             }
         }
-        swallow
+        // Share shortcut lab: let trigger chords reach other applications
+        // (the cancel key stays swallowed while a recording is active).
+        if state.share_shortcut && !RECORDING_ACTIVE.load(Ordering::Relaxed) {
+            false
+        } else {
+            swallow
+        }
     });
     if swallow {
         LRESULT(1)
@@ -487,6 +495,7 @@ pub fn spawn_hook(
     initial_bindings: Vec<(HotkeyAction, String)>,
     double_tap_lock: bool,
     hold_through_keys: bool,
+    share_shortcut: bool,
 ) -> (Sender<HookConfig>, std::thread::JoinHandle<()>) {
     let (config_tx, config_rx) = std::sync::mpsc::channel::<HookConfig>();
     let handle = std::thread::Builder::new()
@@ -498,6 +507,7 @@ pub fn spawn_hook(
                     pressed: Vec::new(),
                     double_tap_lock,
                     hold_through_keys,
+                    share_shortcut,
                     tx: cmd_tx,
                 });
             });
@@ -516,6 +526,7 @@ pub enum HookConfig {
     Bindings(Vec<(HotkeyAction, String)>),
     DoubleTapLock(bool),
     HoldThroughKeys(bool),
+    ShareShortcut(bool),
 }
 
 fn make_bindings(list: &[(HotkeyAction, String)]) -> Vec<BindingState> {
@@ -576,6 +587,7 @@ fn run_hook_loop(config_rx: Receiver<HookConfig>) {
                         }
                         HookConfig::DoubleTapLock(value) => state.double_tap_lock = value,
                         HookConfig::HoldThroughKeys(value) => state.hold_through_keys = value,
+                        HookConfig::ShareShortcut(value) => state.share_shortcut = value,
                     }
                 }
             });

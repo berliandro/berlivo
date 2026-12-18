@@ -27,10 +27,20 @@ pub enum HotkeyKind {
     DoubleTap,
 }
 
+/// Buttons pressed on the floating tape-deck HUD.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HudAction {
+    Stop,
+    Cancel,
+    ToggleLock,
+    ToggleRaw,
+}
+
 /// Commands consumed by the GUI thread on every frame.
 #[derive(Debug)]
 pub enum AppCommand {
     Hotkey(HotkeyAction, HotkeyKind),
+    Hud(HudAction),
     Tray(TrayAction),
     Api {
         method: String,

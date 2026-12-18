@@ -28,12 +28,30 @@ pub fn start_menu_shortcut() -> Option<PathBuf> {
         })
 }
 
-/// `<USERPROFILE>\Desktop\Berlivo.lnk` (best effort; a redirected Desktop is
-/// only removed on uninstall).
+/// Resolve the Desktop folder, honouring OneDrive's Known Folder Move:
+/// `<OneDrive>\Desktop` when the OneDrive env dir exists, then
+/// `<USERPROFILE>\OneDrive\Desktop` if it exists, otherwise `<USERPROFILE>\Desktop`.
+pub fn resolve_desktop_dir(home: &Path, onedrive: Option<&Path>) -> PathBuf {
+    if let Some(od) = onedrive {
+        let desktop = od.join("Desktop");
+        if desktop.is_dir() {
+            return desktop;
+        }
+    }
+    let local_onedrive = home.join("OneDrive").join("Desktop");
+    if local_onedrive.is_dir() {
+        return local_onedrive;
+    }
+    home.join("Desktop")
+}
+
+/// `<Desktop>\Berlivo.lnk` (best effort; resolves OneDrive-redirected Desktops).
 pub fn desktop_shortcut() -> Option<PathBuf> {
-    std::env::var_os("USERPROFILE")
-        .map(PathBuf::from)
-        .map(|home| home.join("Desktop").join(SHORTCUT_NAME))
+    let home = std::env::var_os("USERPROFILE").map(PathBuf::from)?;
+    let onedrive = std::env::var_os("OneDrive")
+        .or_else(|| std::env::var_os("OneDriveConsumer"))
+        .map(PathBuf::from);
+    Some(resolve_desktop_dir(&home, onedrive.as_deref()).join(SHORTCUT_NAME))
 }
 
 /// PowerShell that creates (or replaces) one shortcut.
@@ -93,6 +111,30 @@ mod tests {
         assert!(script.contains("$shortcut.TargetPath ="));
         assert!(script.contains("$shortcut.Save()"));
         assert!(!script.contains("O'Brien'")); // never leave a single quote unescaped
+    }
+
+    #[test]
+    fn resolves_onedrive_redirected_desktop() {
+        let temp = crate::testutil::TempDir::new("onedrive-desktop");
+        let home = temp.path().join("home");
+        let od_desktop = temp.path().join("OneDrive - Personal").join("Desktop");
+        std::fs::create_dir_all(&od_desktop).expect("onedrive desktop");
+        std::fs::create_dir_all(home.join("Desktop")).expect("local desktop");
+        assert_eq!(
+            resolve_desktop_dir(&home, Some(&temp.path().join("OneDrive - Personal"))),
+            od_desktop
+        );
+        // Fallback to <home>\OneDrive\Desktop when the env var is absent.
+        let local_od = home.join("OneDrive").join("Desktop");
+        std::fs::create_dir_all(&local_od).expect("local onedrive desktop");
+        assert_eq!(resolve_desktop_dir(&home, None), local_od);
+        // Plain desktop when no OneDrive folder exists.
+        let plain_home = temp.path().join("plain");
+        std::fs::create_dir_all(&plain_home).expect("plain home");
+        assert_eq!(
+            resolve_desktop_dir(&plain_home, None),
+            plain_home.join("Desktop")
+        );
     }
 
     #[test]

@@ -10,6 +10,7 @@
 
 pub mod audio;
 pub mod autostart;
+pub mod chinese;
 pub mod cleanup;
 pub mod gemini;
 pub mod groq;
@@ -24,6 +25,7 @@ pub mod postprocess;
 pub mod provider;
 pub mod secrets;
 pub mod settings;
+pub mod sounds;
 pub mod updates;
 pub mod vocab;
 

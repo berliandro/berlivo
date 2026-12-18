@@ -51,7 +51,9 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-18.
 - [x] Global hold-to-talk and toggle modes (`shortcut_mode`).
 - [x] Double-tap hands-free lock (280 ms delayed release; second quick press
       locks instead of stopping).
-- [~] Double-tap only: setting persisted and exposed, not enforced by the hook.
+- [x] Double-tap only: hold shortcuts ignore single taps; a double tap starts
+      hands-free and another double tap stops (app enforces it with the hook's
+      double-tap window).
 - [x] Cancel shortcut (Toggle, locked, or Labs › Cancel in any mode); Escape is
       swallowed only while recording is active.
 - [x] Raw dictation shortcut and UI Raw toggle; skips Output steps.
@@ -61,27 +63,41 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-18.
       (`right-option`, modifier-only chords) parse correctly.
 - [x] Default chord Ctrl+Shift+Space; left/right modifier-only bindings supported.
 - [x] Hold-through-keys lab: modifier-only holds survive other keys after 1 s.
-- [~] Share shortcut lab: hook consumes trigger keys; not shared with other apps.
-- [~] Keyboard model switching / app model switching: settings/shortcut surface
-      only; automatic switching not wired.
-- [ ] Pre-roll buffer before press and configurable release tail (audio starts at
-      the key press; release captures until key up).
+- [x] Share shortcut lab: trigger chords still trigger Berlivo but are no
+      longer swallowed while the lab is on, so other apps receive them (cancel
+      stays swallowed while recording).
+- [x] Keyboard model switching: reads the foreground window's keyboard layout
+      ID (`0x0409` style) and applies `labs.keyboard_model_switching_mappings`
+      on dictation (editable in Labs; `/control` `keyboard.layout` /
+      `keyboard.switch`).
+- [x] App model switching: Modes › Speech model selects the provider/model and
+      language used for that app/host when Labs › App model switching is on.
+- [x] Pre-roll buffer and release tail: a warm microphone keeps a 320 ms rolling
+      ring buffer promoted at record start; `audio.release_tail_ms` (default
+      180 ms) is captured after release.
 - [x] Microphone list, selected mic or system default, Bluetooth-avoid heuristic.
-- [~] Release microphone while idle / keep mic open: stream is always opened
-      per dictation and closed on stop; keep-open timer is not used.
-- [ ] While dictating: mute / pause media / duck system audio (setting stored,
-      no audio session control yet).
-- [x] Recording / stop / cancel / error tones with themes including Rise and fall.
+- [x] Release microphone while idle / keep mic open: the warm stream is reused
+      across dictations and closed after `keep_microphone_open_seconds`, or
+      immediately when release-while-idle is on.
+- [x] While dictating: WASAPI endpoint volume duck (default 20%) / mute / media
+      Play-Pause via key, restored when dictation ends (best effort when no
+      render endpoint is available).
 - [x] Skip long pauses before upload (`shorten_pauses`, 240 ms keep, speech intact).
 - [x] Stop phrase lab (trailing phrase trimmed; periodic cloud snapshots trigger
       automatic stop while recording).
 - [x] Live text lab (periodic cloud chunk snapshots; shown in HUD tail and hero).
 - [x] Model switch shortcut toggles selected model/language at runtime.
 - [x] App model switching by foreground app name via Modes; browser-host mode
-      matching exists in the engine but URL/host detection is not wired yet.
-- [x] Floating HUD: transparent, always-on-top, click-through immediate viewport;
-      top/bottom/hidden; dot mode and Classic slim bar/orb; live words tail.
-- [~] Dictation indicator for meeting recording shares the HUD (meeting state line).
+      matching exists in the engine and API callers can set it, but automatic
+      browser URL/host detection is not wired yet.
+- [x] Floating HUD: transparent, always-on-top, **interactive** 460×92 tape-deck
+      viewport (light "Got Wood?" wood kit by default; dark oak theme variant):
+      VU, REC lamp, 7-seg timer, burnt waveform, live transcript tail, STOP /
+      CANCEL keys, hands-free slide switch, RAW checkbox, processing progress
+      pill. Top/bottom/hidden; Classic slim bar; clicking restores focus to
+      the captured target window before pasting; Esc cancels / Enter stops.
+- [x] Dictation indicator for meeting recording: HUD shows MEET + `HH:MM:SS`
+      meeting timer and the live meeting transcript tail.
 - [x] Single-instance app; second launch asks the running instance to show.
 
 ## 2. Output pipeline & paste
@@ -106,14 +122,22 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-18.
 - [x] Mode corrections (`heard => wanted`), longest whole-phrase match.
 - [x] Built-in transformations: trim, lowercase, uppercase, sentence case,
       title case, bullets, numbered, single line, strip empty lines.
-- [ ] Arbitrary JS/TS transformations from `hex.config.ts` / `hex commands`.
+- [x] JS/TS/command transformations: mode transformations accept `js:<file>`,
+      `ts:<file>` (Node 24 native TS stripping) and `cmd:<program> [args]`,
+      receiving text on stdin and returning text on stdout, 5 s timeout,
+      opt-in via Labs › Custom transforms, fail-open. Tested with Node.
+      (A full embedded JS runtime is intentionally not used.)
 - [x] AI rewrite per mode: prompt, model override, deadline display, skip short
       rewrites under N words (with lab), neutral voice, coding-prompt rewrite.
 - [x] Voice prompt lab ("rewrite this …" utterance split into instruction + body).
 - [x] Dictation style lab: Polished, Casual, Notes, Verbatim.
-- [~] Chinese script conversion (simplified / Traditional TW / HK): setting
-      stored; CJK↔Latin spacing implemented, character conversion not yet.
-- [~] CJK spacing between Han/Kana and Latin/digits (no-op for non-CJK).
+- [x] Chinese script conversion (`output.chinese_script`: none, simplified,
+      traditional_tw, traditional_hk): compact common-character table with
+      word heuristics for 发/髮, 干/乾/幹, 后/後, 里/裡, 面/麵, 台/臺 plus TW/HK
+      differences; tests in `chinese.rs` and postprocess. Rare characters are
+      not converted (not a full OpenCC dictionary).
+- [x] CJK spacing between Han/Kana and Latin/digits (no-op for non-CJK).
+- [~] Browser URL/host auto-detection for website Modes is still not wired.
 - [x] Signature lab (own line or same line, max 200 chars validation logic,
       skipped when already signed).
 - [x] Clipboard phrase lab (whole-word, multiple occurrences, quoted clipboard,
@@ -125,10 +149,11 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-18.
 - [x] Paste last (shortcut, tray, UI, history detail).
 - [x] YOLO mode lab: sends Return after paste; optional app allow-list; only
       when original window is still foreground.
-- [~] Smart spacing (space before a dictation after a word): setting stored, not
-      implemented (no caret/UIA text probe).
-- [~] Output fixes lab: Output preview + result card link to Vocabulary; no
-      one-click "Fix this" free-form correction.
+- [~] Smart spacing: scratchpad inserts already space-separate text; no
+      Windows UI Automation caret/context probe for external apps yet.
+- [x] Output fixes lab: History detail "Fix output…" lets you edit the final
+      text, updates the stored entry, and learns the differing words as a
+      Global phrase replacement rule (tested in postprocess).
 - [x] Scratchpad insert when Berlivo itself is focused (test surface).
 
 ## 3. History & stats
@@ -149,13 +174,18 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-18.
 - [x] Dictation stats (Labs › History stats): dictations, words, speaking WPM,
       time saved vs typing WPM, top apps, peak hour, current/longest streak,
       heatmap, average latency; compact strip above History / Dictate.
-- [ ] Stats rollup outliving retention (`usage.json` equivalent) is not
-      implemented yet; stats read retained history only.
+- [x] Stats rollup outliving retention: text-free daily counts in
+      `local/usage.json` (`UsageRollup`, 400-day cap) written on every
+      dictation and overlaid by `stats_with_rollup`; unit tested.
 - [x] Clear history two-step confirmation in UI; CLI requires `--yes`; removes
       owned recordings.
-- [ ] Re-transcribe a kept dictation recording with another model from History.
-- [ ] Kept-audio playback in the app.
-- [ ] Keep cancelled words lab (macOS-only in Hex registry).
+- [x] Re-transcribe a kept dictation recording from History with the current
+      model and Output pipeline (background worker, updates the entry).
+- [x] Kept-audio playback in the app (Play / Stop audio via PlaySound, WAV).
+- [x] Keep cancelled words: cancelled recordings are transcribed in the
+      background, saved in History with kind `cancelled`, counted in stats,
+      and never pasted.
+- [x] History "Fix output…" learned corrections (Output fixes lab).
 
 ## 4. Vocabulary
 
@@ -185,8 +215,8 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-18.
 - [ ] Gemini account-tier quota (OAuth/Monitoring/AI Studio integration).
 - [x] Configurable base URLs, default fallback models, text models.
 - [x] Provider/model selection reflects in Dictate route card, status JSON, CLI.
-- [~] Model list sort/filter labs: picker sort/filter not implemented (catalog is
-      4 cloud models); benchmark-details notes are shown.
+- [x] Model list sort/filter lab: Models & APIs filters the speech catalog by
+      name/provider/traits and toggles A–Z vs Recommended order.
 - [x] Benchmark details lab: quality/speed/context notes shown on cards.
 - [N/A] Local GGUF models (Parakeet, Whisper local, Qwen, Cohere, etc.), model
       download/import/quant labs, Parakeet Ultra, unload-idle, model-in-place.
@@ -194,7 +224,8 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-18.
 
 ## 6. Meetings
 
-- [x] Meetings pane, on/off setup, record/stop/discard, mic-only capture.
+- [x] Meetings pane, on/off setup, record/stop/discard, microphone and/or
+      WASAPI loopback system-audio capture, live transcript line, Import audio.
 - [x] Cloud transcription with Gemini Transcribe 1, speaker diarization lab
       (Speaker 1..N), automatic mixed-language handling.
 - [x] Notes pane: title, at most two sentences summary, chapters from cloud
@@ -211,14 +242,29 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-18.
       snapshot retained; Restore previous swaps back.
 - [x] CLI: list/show/chapters/search/tags/export/subtitles/retranscribe/
       restore-transcript/delete/record/stop/copy-last; MCP server.
-- [ ] System-audio capture (WASAPI loopback) and two-track You/Them separation.
-- [ ] Call detection / provider policies / auto-record when call starts.
-- [ ] Live transcription + live chapters during the call (currently after stop).
-- [ ] Import audio files as meetings (Hex macOS has Import audio).
-- [ ] Speaker names from Slack huddles / Google Meet window (Gemini diarization
-      labels voices instead).
-- [ ] Calendar matching/reminders (not available on Windows Hex either).
-- [ ] Echo suppression, meeting microphone mute, meeting radar, audio source lab.
+- [x] System-audio capture via WASAPI loopback (default render endpoint) and
+      two-track You/Them separation: mic track → `You`, system track →
+      diarized `Speaker N`/`Them`, merged by timeline; `system.wav` kept beside
+      `audio.wav`. Audio source choice: mic+system / mic only / system only.
+- [x] Call detection (heuristic process names + call window titles, 2 s poll),
+      per-provider/default policies (`ask` banner in Dictate, `always_record`,
+      `never_offer`), and auto-stop when the call ends
+      (`stop_when_call_ends` + `stop-any-call-recording`).
+- [x] Live transcription during the call: 2.5 s chunk snapshots send deltas to
+      the active speech model and show a running LIVE line in Meetings; the HUD
+      shows the meeting timer and live text. Chapters/notes are finalized at
+      stop (heuristic chapters, cloud summaries when enabled).
+- [x] Import audio files as meetings (WAV/MP3/M4A/OGG/FLAC/WebM/MP4 via ffmpeg
+      when available) with diarization, title from filename, meeting saved.
+- [~] Speaker names from Slack huddles / Google Meet windows: not read from
+      call-app UI Automation; Gemini diarization labels voices Speaker 1..N
+      (placeholder names via `label_speakers` heuristic).
+- [N/A] Calendar matching/reminders (not available on Windows Hex either).
+- [x] Meeting microphone mute / leave dictation out of meetings (mutes the
+      meeting capture stream while dictating), meeting radar term toasts from
+      the live transcript, meeting audio source lab.
+- [~] Echo suppression and muting local call playback while recording (radar)
+      are not implemented; a shared mic also emits the active-call echo.
 - [x] Meeting shortcut lab, meeting tags lab, retranscribe lab, meeting API
       status lab (partial), lifecycle events snapshot endpoint.
 - [N/A] OpenCode summaries — replaced by cloud Gemini summaries.
@@ -228,8 +274,10 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-18.
 - [x] Global screenshot shortcut (F9 configurable), enable toggle, save folder,
       copy to clipboard, PNG via Windows GDI, tray/global shortcut wiring.
 - [x] Capture pane status list and open folder/latest.
-- [ ] Area/window picker, countdown timer, freeze screen, screenshot history,
-      quick-access cards, pin/markup editor, private history overlay.
+- [x] Countdown timer (0/2/3/5/10 s), copy-only mode (clipboard, no file), and
+      screenshot history / recent-captures quick-access list in Capture.
+- [~] Area/window picker, freeze screen, pin/markup editor and private history
+      overlay: still full-screen GDI captures only.
 - [ ] Video screen recording with system audio/mic, unified capture bar,
       Annotate ink overlay, narration, rolling 15 s replay buffer.
 - [ ] Annotate package (`.hexannotation`), contact sheet, frames, zoom/inspect,
@@ -254,9 +302,16 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-18.
       `/paste-last`, `/settings/reload`, `/history/clear`, `/meeting` (record/
       stop/copy-last/cancel), `/window`, `/shutdown`, `/onboarding`,
       `/quota/refresh`, `/processing` (Global deterministic; fails when AI
-      rewrite is on), `/meetings/events` (snapshot, not SSE stream).
-- [~] Local API surface vs Hex: no `/control` generic command, `/transcriptions`,
-      `/dictations`, `/models`, `/streams`, `/meetings/active/levels` streaming.
+      rewrite is on), `/meetings/events`.
+- [x] Local API additions: `GET /dictations`, `/transcriptions`, `/history`
+      (with `?limit=`), `GET /models` (speech catalog + selected + text
+      models), `GET /streams` & `/events` (recent-event snapshot with optional
+      `?type=`), and `POST /control` (`status`, `dictation.start/stop/toggle/
+      cancel`, `paste_last`, `meeting.record/stop/cancel`, `window.show/hide`,
+      `pane`, `settings.reload`, `history.clear`, `onboarding.replay`,
+      `keyboard.layout`, `keyboard.switch`, `quit`).
+- [~] `/streams` is a recent-event snapshot, not a live SSE/NDJSON stream;
+      `/meetings/active/levels` streaming is also pending.
 - [x] MCP stdio server read-only: `list_meetings`, `search_transcripts`,
       `get_transcript`, `get_meeting_notes`, `get_chapters`; resource
       `berlivo-meeting://<id>` and `hex-meeting://<id>` alias.
@@ -264,24 +319,38 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-18.
 
 ## 9. App shell, UI, onboarding, settings
 
-- [x] Own visual identity (charcoal/ember "Berlivo" palette, vector logo, vector
-      nav icons, rounded cards, custom switches/pills/keycaps, native title bar).
+- [x] "Got Wood?" light-wood identity (reference-driven redesign, see
+      `docs/design/got-wood-ui.md` and `docs/design/wood-bg.svg`): procedural
+      honey-birch plank background with seams and center bloom; raised pale-wood
+      buttons/keys with lip shadow, gloss and press travel; Rockwell Bold burnt
+      lettering with cream catch-line; inset wells; wooden slide toggles,
+      checkboxes, knobs, VU glass, 7-seg counters and progress pills; engraved
+      Berlivo wordmark and slab pane titles. No photos or external assets.
+- [x] Secondary dark oak theme keeps the same embossed/embossed-control craft
+      (black oak planks, brass trim, bakelite keys, amber VFD).
 - [x] Ten panes: Dictate, History, Vocabulary, Modes, Meetings, Capture, Models
       & APIs, Labs, Settings, About.
-- [x] Light and dark themes + system follow; flat grouped Settings.
+- [x] Light primary + dark oak opt-in; `System` resolves to Light; flat grouped
+      Settings with Settings/pane search (Ctrl+K palette).
 - [x] Onboarding overlay (4 steps), replay from About / CLI.
 - [x] Tray icon with Show / Start-stop / Paste-last / Quit; double-click shows.
 - [x] Close button hides to tray; Quit via tray/CLI/API.
 - [x] Toasts, empty states, error surfaces, first-run key CTA.
 - [x] Launch at login (HKCU Run key, no admin), status display.
-- [x] Desktop drag-and-drop transcription (Labs › Drop to transcribe): not yet.
-- [ ] What's new / changelog pane, Activity pane, HUD Lab, Settings search
-      (Ctrl+K palette), keyboard navigation of lists.
+- [ ] Desktop drag-and-drop transcription (Labs › Drop to transcribe) is still
+      not wired in the app window.
+- [x] What's new / changelog card and Activity log card in About (filterable),
+      HUD Lab card in Labs (position, classic bar, live text, sound feedback),
+      Settings/pane search via Ctrl+K command palette.
 - [ ] UI translations (Hex has 13 interface languages; Berlivo is English-only).
+- [ ] Full keyboard navigation of lists (Ctrl+K palette works; list rows are
+      pointer-driven).
 - [x] Settings pane covers shortcuts, audio, output, history, startup, theme,
       update channel, local API, plus Labs inline options.
-- [~] Sound set selection themes beyond Classic/Rise-and-fall use the same Beep
-      patterns (no bundled samples, volume cannot scale Win32 Beep).
+- [x] Sound sets: Classic, Signature, Click, Soft, Rise and fall, Wood, Analog
+      and Thock are synthesized locally as PCM WAVs (window, plucks, clicks,
+      thocks) scaled by sound_effect_volume and played through PlaySound;
+      error/success/cancel variants covered by unit tests in `sounds.rs`.
 - [x] About: version, update check/install, parity summary, credits, data paths,
       shortcut reference, logs folder.
 
@@ -305,11 +374,15 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-18.
       `berlivo-setup.exe`, `SHA256SUMS.txt` and a zip.
 - [x] GitHub repo pushed and v0.1.0 release published; live check, asset
       download, digest/SHA256SUMS verification tested against the real release.
-- [~] Full in-app "Install & restart" click against a newer published version:
-      download/verify and helper swap are verified separately, but no v0.1.1+
-      release has been published to exercise the clicked flow end to end.
-- [ ] Code signing / SmartScreen reputation.
-- [ ] Installer resolves OneDrive-redirected Desktop for `--desktop`.
+- [~] Full in-app "Install & restart" click: v0.2.0 is published and a live
+      check from 0.1.0 sees the update, downloads and verifies checksums; the
+      helper swap is tested and the UI invokes it, but the final click itself is
+      not automated.
+- [ ] Code signing / SmartScreen reputation (binaries are unsigned; Windows
+      SmartScreen may warn on first download).
+- [x] Installer resolves OneDrive-redirected Desktop for `--desktop`
+      (`OneDrive`/`OneDriveConsumer` env → `Desktop`, fallback
+      `<USERPROFILE>\OneDrive\Desktop`, then `<USERPROFILE>\Desktop`; tested).
 
 ## 11. Labs registry (source of truth: `crates/berlivo-core/src/labs.rs`)
 
@@ -322,9 +395,9 @@ pane in the app renders this registry with live toggles and notes.
 | `live-text` | Live text | Dictation | Partial | HUD shows live words from periodic cloud chunk snapshots; streaming latency is higher than local live text. |
 | `faster-live-text` | Faster live text | Dictation | Partial | Cloud live snapshots use a 1.8 s cadence instead of 3 s when on. |
 | `terminal-paste` | Paste in terminals | Dictation | Done | Maps to general.paste_with_shift. |
-| `keyboard-model-switching` | Keyboard model switching | Models | Todo | Windows keyboard layout ID switching is not wired yet. |
+| `keyboard-model-switching` | Keyboard model switching | Models | Done | Reads the foreground window layout (`0x0409` style) and applies `labs.keyboard_model_switching_mappings` on dictation; editable in Labs, `/control` keyboard.layout / keyboard.switch. |
 | `model-switch-shortcut` | Model switch shortcut | Models | Done | Uses general.model_switch_hotkey and model_switch_other. |
-| `share-shortcut` | Share shortcut | Dictation | Todo | Berlivo's low-level hook consumes its chord; not shared yet. |
+| `share-shortcut` | Share shortcut | Dictation | Done | Trigger chords still fire Berlivo but pass through to other apps when the lab is on (the cancel key stays swallowed while recording). |
 | `unload-idle` | Free memory when idle | Models | N/A | No local speech model to unload; the HTTP client is idle between calls. |
 | `keep-microphone-open` | Keep mic open after dictating | Audio | Done | Audio settings keep_microphone_open_seconds. |
 | `keep-on-clipboard` | Keep on clipboard | Output | Done | Paste controller leaves the transcript on the clipboard. |
@@ -336,24 +409,24 @@ pane in the app renders this registry with live toggles and notes.
 | `second-dictation-shortcut` | Second dictation shortcut | Dictation | Done | Runs in the low-level keyboard hook. |
 | `terminal-paste-shortcut` | Terminal paste shortcut | Dictation | Done | Runs in the low-level keyboard hook. |
 | `spoken-symbols` | Spoken symbols | Output | Done | Ported Hex rules, including Spanish and Italian words. |
-| `picker-sort-filter` | Sort and filter models | Models | Done | Models & APIs pane sorts/filters the catalog. |
+| `picker-sort-filter` | Sort and filter models | Models | Done | Models & APIs card filters by name/provider/traits and sorts A-Z or Recommended. |
 | `benchmark-details` | Benchmark details | Models | Done | Catalog shows speed/quality notes instead of local error rates. |
 | `parakeet-ultra` | Parakeet Ultra | Models | N/A | Local GGUF model; Berlivo uses cloud STT. |
 | `special-keys` | Standalone special keys | Dictation | Done | The low-level hook accepts standalone special keys. |
 | `history-stats` | History stats | History | Done | Computed from retained history; requires the lab like Hex. |
 | `history-stats-strip` | History stats strip | History | Done | Shown when both history-stats and this lab are on. |
 | `skip-pauses` | Skip pauses | Dictation | Cloud-adapted | Local silence compression before upload; speech samples are untouched. |
-| `output-fixes` | Output fixes | Output | Partial | Output Try offers Add to vocabulary; free-form fix requests are not implemented. |
+| `output-fixes` | Output fixes | Output | Done | History detail "Fix output..." edits the stored text and learns the differing words as a Global replacement rule. |
 | `model-in-place` | Model in place | Models | N/A | No local models. |
 | `k-quant-models` | K-quant models | Models | N/A | No local models. |
 | `picker-downloaded` | Downloaded models only | Models | N/A | Cloud models need no download; the picker can still filter by provider. |
 | `keep-recordings` | Keep recordings | History | Done | WAV files stored under history-audio. |
 | `appearance` | Appearance | App | Done | Theme switch in Settings and title bar. |
-| `screen-recording` | Screen recording | Capture | Todo | Capture pane currently does still screenshots; video recording is planned. |
+| `screen-recording` | Screen recording | Capture | Todo | Capture pane does still screenshots with countdown/copy-only/history; video recording is not implemented yet. |
 | `opencode-in-wsl` | OpenCode in WSL | Output | N/A | Berlivo uses cloud text models for rewriting. |
 | `api-processing` | API processing | API | Done | POST /processing?process=global when enabled. |
 | `api-timestamps` | API timestamps | API | Done | POST /transcribe with timestamps=true returns provider word timings. |
-| `speakers-only` | Speakers only | Audio | N/A | Audio ducking/muting is not implemented. |
+| `speakers-only` | Speakers only | Audio | Partial | WASAPI endpoint ducking/muting is implemented; detecting speakers vs headphones is not. |
 | `voice-prompt` | Voice prompt | Output | Done | Detected after deterministic cleanup; instruction is split at a colon or sentence break. |
 | `copy-capture-zip` | Copy capture zip | Capture | Todo | Depends on full Annotate capture. |
 | `yolo-mode` | YOLO mode | Output | Done | Optional app allow-list; Return is sent only to the original foreground window. |
@@ -370,30 +443,30 @@ pane in the app renders this registry with live toggles and notes.
 | `annotate-repeat-send` | Annotate repeat send | Capture | N/A | OpenCode session routing is not part of the cloud harness. |
 | `signature` | Signature | Output | Done | Own line or same line; skipped when already signed. |
 | `dictation-style` | Dictation style | Output | Done | Local deterministic style pass. |
-| `stop-any-call-recording` | Stop when call ends (any recording) | Meetings | Todo | Call-app activity detection is not implemented. |
+| `stop-any-call-recording` | Stop when call ends (any recording) | Meetings | Done | Heuristic call detection (process names + call window titles) polls every 2 s and stops the meeting when the call ends. |
 | `clipboard-phrase` | Clipboard phrase | Output | Done | Whole-word, case-insensitive, applied after AI steps. |
-| `meeting-audio-source` | Meeting audio source | Meetings | Todo | Meeting capture uses microphone plus system loopback when available. |
-| `meeting-api-status` | Meeting API status | Meetings | Partial | Status JSON exposes the active meeting id, elapsed time and level. |
+| `meeting-audio-source` | Meeting audio source | Meetings | Done | Choice of microphone + WASAPI system loopback, microphone only, or system audio only. |
+| `meeting-api-status` | Meeting API status | Meetings | Partial | `/status`, `/meetings/events` and `/streams` expose meeting id, elapsed time, level and recent events; no live SSE stream yet. |
 | `meeting-shortcut` | Meeting shortcut | Meetings | Done | Uses meetings.hotkey via the low-level hook. |
 | `classic-indicator` | Classic indicator | Dictation | Done | HUD style option. |
 | `rise-and-fall-sounds` | Rise and fall sounds | Audio | Done | sound_theme rise_and_fall. |
-| `meet-app-speaker-names` | Meet app speaker names | Meetings | Todo | Gemini speaker diarization labels voices Speaker 1..N instead. |
-| `meeting-lifecycle-events` | Meeting lifecycle events | Meetings | Done | GET /meetings/events streams lifecycle events. |
+| `meet-app-speaker-names` | Meet app speaker names | Meetings | Partial | Gemini diarization labels remote voices Speaker 1..N; reading names from the Meet window is not implemented. |
+| `meeting-lifecycle-events` | Meeting lifecycle events | Meetings | Partial | GET/POST `/meetings/events` returns a snapshot of recent meeting events; it is not a streaming SSE feed. |
 | `meeting-tags` | Meeting tags | Meetings | Done | Tags stored in meeting.json and exported as YAML frontmatter. |
 | `vocabulary-spellings` | Vocabulary spellings | Vocabulary | Cloud-adapted | Deterministic spellings always apply for cloud models when boost is not Off; toggle kept for parity. |
 | `sound-alike-vocabulary` | Sound-alike vocabulary | Vocabulary | Partial | Exact sounds-like spellings plus split-compound rejoining; accent/fuzzy phonetic matching is limited. |
 | `cancel-any-mode` | Cancel in any mode | Dictation | Done | Cancel hotkey works while recording; otherwise only in Toggle mode. |
 | `meeting-retranscribe` | Transcribe meetings again | Meetings | Done | Keeps previous transcript snapshot for restore. |
-| `history-actions` | History actions | History | Partial | Raw/final compare and copy are implemented; one-click Re-run mode is not yet. |
+| `history-actions` | History actions | History | Done | Compare raw/final, copy rewritten with current mode, Re-transcribe kept audio, and Fix output in History detail. |
 | `speaker-diarization` | Speaker diarization | Meetings | Cloud-adapted | Uses Gemini Transcribe 1 speaker diarization (up to 8 speakers, recordings up to 15 minutes) instead of local voice clustering. |
 | `only-my-languages` | Only my languages | Dictation | Done | Sent as Gemini language_codes hints; Groq Whisper has no multi-language hint so it still auto-detects. |
 | `new-settings-window` | Flat settings layout | App | Done | Berlivo's Settings uses a flat grouped layout by default; toggle kept for parity. |
-| `meeting-exclude-dictation` | Leave dictation out of meetings | Meetings | Todo | Capture paths are separate from dictation; live mic muting is not implemented. |
+| `meeting-exclude-dictation` | Leave dictation out of meetings | Meetings | Done | Mutes the meeting microphone stream while a dictation is recording and unmutes when it ends. |
 | `windows-proxy-sign-in` | Windows proxy sign-in | App | Todo | Uses reqwest's default system proxy handling without Negotiate/NTLM credentials. |
 | `more-dictation-shortcuts` | More dictation shortcuts (macOS) | Dictation | N/A | macOS-only in Hex. |
 | `translate` | Translate (macOS 26+) | Dictation | N/A | macOS 26+ only in Hex. |
 | `typed-text` | Transform typed text (Linux) | Output | N/A | Linux-only in Hex. |
-| `screenshots` | Screenshots toolbar (macOS) | Capture | N/A | macOS-only in Hex; Berlivo Capture offers Windows still screenshots. |
+| `screenshots` | Screenshots toolbar (macOS) | Capture | N/A | macOS-only in Hex; Berlivo Capture offers Windows still screenshots with countdown, copy-only and history. |
 | `annotate-replay` | Annotate replay (macOS 27+) | Capture | N/A | macOS-only in Hex. |
 | `unified-capture` | Unified capture | Capture | N/A | macOS-only capture UI in Hex. |
 | `voice-isolation` | Voice isolation (macOS) | Audio | N/A | macOS-only. |
@@ -402,7 +475,7 @@ pane in the app renders this registry with live toggles and notes.
 | `backup-microphone` | Backup microphone (macOS) | Audio | N/A | macOS-only in Hex. |
 | `airpods-direct-capture` | AirPods direct capture (Linux) | Audio | N/A | Linux-only in Hex. |
 | `airpods-stereo` | AirPods stereo (macOS) | Audio | N/A | macOS-only in Hex. |
-| `keep-cancelled-words` | Keep cancelled words (macOS) | History | N/A | macOS-only in Hex. |
+| `keep-cancelled-words` | Keep cancelled words | History | Done | Cancelled recordings are transcribed, stored with kind `cancelled`, counted in stats and never pasted. |
 | `calendar-menu` | Calendar menu (macOS) | Meetings | N/A | Calendar capability is unavailable on Windows Hex. |
 | `hide-unanswered-invites` | Hide unanswered invites (macOS) | Meetings | N/A | macOS-only in Hex. |
 | `pause-menu` | Pause Hex (macOS) | App | N/A | macOS menu-bar feature. |
@@ -419,18 +492,47 @@ pane in the app renders this registry with live toggles and notes.
 | `horizon-typing` | Horizon typing (macOS) | Output | N/A | macOS-only. |
 | `neutral-voice` | Neutral voice (macOS) | Output | Cloud-adapted | Available as a per-mode toggle in Berlivo using the cloud rewrite model. |
 | `prompt-rewrite` | Rewrite as a prompt (macOS) | Output | Cloud-adapted | Per-mode toggle uses the configured rewrite model. |
-| `meeting-microphone-mute` | Mute meeting microphone (macOS) | Meetings | N/A | macOS-only in Hex. |
-| `meeting-radar` | Meeting radar | Meetings | Todo | Developer-build macOS feature in Hex. |
+| `meeting-microphone-mute` | Mute meeting microphone | Meetings | Done | Mutes the meeting capture stream while dictating (see also Leave dictation out of meetings). |
+| `meeting-radar` | Meeting radar | Meetings | Partial | Watched terms or vocabulary words toast from the live transcript; muting call playback locally is not implemented. |
 | `tailscale-remote` | Remote OpenCode routing | Capture | N/A | OpenCode integration feature. |
 
 
-## 12. Highest-value next steps
+## 12. Remaining gaps and next steps (v0.2.0 audit)
 
-1. WASAPI loopback system-audio capture for Meetings → real You/Them calls.
-2. Kept-recording re-transcription in History + audio playback.
-3. Pre-roll/release-tail ring buffer and Windows audio ducking.
-4. Browser URL detection so website-host Modes match in Edge/Chrome.
-5. Area/window screenshot picker + video capture/Annotate basics.
-6. Publish GitHub repo/release and exercise the live updater end to end.
-7. Optional JS/TS transformation hooks with explicit network approval.
+Closed in v0.2.0: warm-microphone 320 ms pre-roll + release tail, WASAPI duck/
+mute/pause, double-tap-only, shared-shortcut pass-through, keyboard-layout and
+per-app model switching, 8 synthesized sound sets, keep cancelled words,
+History playback + re-transcription + learned Output fixes, stats rollup in
+`usage.json`, Chinese script conversion, JS/TS/command transforms, model
+picker filter/sort, WASAPI loopback meetings with You/Them tracks and
+`system.wav`, live meeting transcription line, audio import as meeting,
+heuristic call detection with per-provider policies and auto-stop, meeting
+radar term toasts, mic muting while dictating, meeting audio-source choice,
+interactive light-wood/dark-oak tape-deck HUD, Capture countdown/copy-only/
+recent history, local API `/dictations`, `/transcriptions`, `/models`,
+`/streams` snapshot and `/control`, What's new + Activity cards, HUD Lab,
+Ctrl+K search palette, OneDrive Desktop resolution in the installer, and the
+full "Got Wood?" light-wood redesign (primary) with dark oak secondary.
 
+Still open and tracked honestly:
+
+1. **Capture / Annotate**: area/window picker (still full-screen GDI),
+   freeze, pin/markup editor, video screen recording, Annotate package /
+   contact sheet / frames / zoom / agent tools / OpenCode routing.
+2. **Streaming / quotas**: `/streams` is a recent-event snapshot rather than
+   live SSE/NDJSON; `/meetings/active/levels` streaming; Gemini account-tier
+   quota via OAuth/Monitoring/AI Studio (current quota uses live Groq headers
+   and a published-limit local estimate for Gemini).
+3. **Smaller input/context gaps**: browser URL/host auto-detection for website
+   Modes; UI Automation caret probe for Smart spacing in external apps;
+   reading speaker names from Meet/Slack windows (diarization labels Speaker
+   1..N); echo suppression and muting local call playback while radar records;
+   full OpenCC-level Chinese dictionary (compact common-character table ships);
+   UI translations (13 Hex languages); full keyboard list navigation.
+4. **Release/ops**: code signing / SmartScreen reputation; automated end-to-end
+   click of the in-app "Install & restart" button (live check/download/verify
+   and helper swap are tested); Drop-to-transcribe in the app window.
+5. **Platform N/A**: macOS/Linux-only Hex features (Apple Speech/Intelligence,
+   AirPods, CapsLock light, EventKit calendar, macOS menu-bar items, local
+   GGUF models, OpenCode desktop routing) remain documented as N/A rather than
+   emulated.

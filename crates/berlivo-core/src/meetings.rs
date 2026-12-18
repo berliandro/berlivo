@@ -74,8 +74,11 @@ pub struct Meeting {
     pub status: MeetingStatus,
     /// `microphone` or `microphone+system`.
     pub source: String,
-    /// Audio file name inside the meeting folder, while kept.
+    /// Microphone audio file name inside the meeting folder, while kept.
     pub audio_file: Option<String>,
+    /// Optional system-audio loopback file (the "Them" track).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system_file: Option<String>,
     pub audio_retained: bool,
     pub tags: Vec<String>,
     /// Short notes: at most two sentences.
@@ -103,6 +106,7 @@ impl Default for Meeting {
             status: MeetingStatus::Finished,
             source: "microphone".into(),
             audio_file: None,
+            system_file: None,
             audio_retained: true,
             tags: Vec::new(),
             notes: None,
@@ -382,6 +386,10 @@ impl MeetingStore {
                 if let Some(limit) = audio_age {
                     if now - meeting.started_at_ms > limit {
                         if let Some(file) = meeting.audio_file.take() {
+                            let path = meeting_dir(&self.dir, &meeting.id).join(file);
+                            let _ = std::fs::remove_file(path);
+                        }
+                        if let Some(file) = meeting.system_file.take() {
                             let path = meeting_dir(&self.dir, &meeting.id).join(file);
                             let _ = std::fs::remove_file(path);
                         }
@@ -1299,6 +1307,125 @@ pub fn relative_day(timestamp_ms: i64, now: i64) -> String {
 /// Delay used by meeting auto-stop watchers (placeholder for settings).
 pub const CALL_END_GRACE: Duration = Duration::from_secs(30);
 
+/// Known call providers on Windows: (key, display label, matching tokens).
+pub const CALL_PROVIDERS: &[(&str, &str, &[&str])] = &[
+    ("teams", "Microsoft Teams", &["teams", "ms-teams"]),
+    ("zoom", "Zoom", &["zoom"]),
+    (
+        "meet",
+        "Google Meet",
+        &["google meet", "meet.google", "meet - "],
+    ),
+    ("discord", "Discord", &["discord"]),
+    ("slack", "Slack", &["slack", "huddle"]),
+    ("webex", "Webex", &["webex"]),
+    ("whatsapp", "WhatsApp", &["whatsapp"]),
+    ("facetime", "FaceTime", &["facetime"]),
+];
+
+/// Heuristic call detection from running process names and visible window
+/// titles. Processes that idle in the tray (Teams, Discord, Slack) only count
+/// when a window title looks like an active call; Zoom counts by title too.
+pub fn detect_call_apps(processes: &[String], titles: &[String]) -> Vec<(String, String)> {
+    let mut found: Vec<(String, String)> = Vec::new();
+    let lower_procs: Vec<String> = processes.iter().map(|p| p.to_ascii_lowercase()).collect();
+    let lower_titles: Vec<String> = titles.iter().map(|t| t.to_ascii_lowercase()).collect();
+    let call_words = [
+        "meeting",
+        "call",
+        "huddle",
+        "zoom",
+        "webex",
+        "google meet",
+        "meet.google",
+        "facetime",
+        "conference",
+        "in a call",
+        "通话",
+        "会议",
+        "视频",
+    ];
+    for (key, label, tokens) in CALL_PROVIDERS {
+        let proc_match = tokens
+            .iter()
+            .any(|token| lower_procs.iter().any(|p| p.contains(token)));
+        let title_match = tokens.iter().any(|token| {
+            lower_titles.iter().any(|t| {
+                let named = t.contains(token) && call_words.iter().any(|w| t.contains(w));
+                // Teams meeting windows are titled "<Meeting> | Microsoft Teams".
+                let teams_window =
+                    *key == "teams" && t.contains("microsoft teams") && t.contains(" | ");
+                named || teams_window
+            })
+        });
+        let active = match *key {
+            // Always-on tray apps only count when a call window exists.
+            "teams" | "discord" | "slack" | "whatsapp" => title_match,
+            _ => proc_match || title_match,
+        };
+        if active && !found.iter().any(|(k, _)| k == key) {
+            found.push((key.to_string(), label.to_string()));
+        }
+    }
+    found
+}
+
+/// Policy for a detected call provider (`ask`, `always_record`, `never_offer`).
+pub fn call_policy(settings: &Settings, provider_key: &str) -> String {
+    settings
+        .meetings
+        .providers
+        .iter()
+        .find(|p| p.key.eq_ignore_ascii_case(provider_key))
+        .map(|p| p.policy.clone())
+        .filter(|p| !p.is_empty())
+        .unwrap_or_else(|| {
+            if settings.meetings.default_policy.is_empty() {
+                "ask".into()
+            } else {
+                settings.meetings.default_policy.clone()
+            }
+        })
+}
+
+/// Apply speaker-name heuristics on top of diarization labels: microphone
+/// segments stay `You`, remote voices become `Speaker 1..N` (or the existing
+/// label when one is present).
+pub fn label_speakers(segments: &mut [MeetingSegment], mic_track: bool) {
+    let mut map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut next = 1usize;
+    for seg in segments.iter_mut() {
+        let trimmed = seg.text.trim().to_owned();
+        if trimmed.is_empty() {
+            continue;
+        }
+        seg.text = trimmed;
+        if mic_track {
+            seg.speaker = "You".into();
+            continue;
+        }
+        let raw = seg.speaker.trim();
+        let normalized = if raw.is_empty() || raw.eq_ignore_ascii_case("them") {
+            let entry = map.entry("them".into()).or_insert_with(|| {
+                let name = format!("Speaker {next}");
+                next += 1;
+                name
+            });
+            entry.clone()
+        } else if let Some(stripped) = raw.strip_prefix("Speaker ") {
+            let entry = map.entry(raw.to_ascii_lowercase()).or_insert_with(|| {
+                let name = format!("Speaker {stripped}");
+                next = next.max(stripped.parse::<usize>().unwrap_or(1) + 1);
+                name
+            });
+            entry.clone()
+        } else {
+            normalize_speaker(raw)
+        };
+        seg.speaker = normalized;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1543,5 +1670,83 @@ mod tests {
         assert_eq!(parse_clock_ms("01:02:03"), Some(3_723_000));
         assert_eq!(format_clock(65_000), "01:05");
         assert_eq!(format_clock(3_723_000), "1:02:03");
+    }
+
+    #[test]
+    fn call_detection_respects_active_call_windows() {
+        // Idle Teams in the tray with no call window is not a call.
+        let idle = detect_call_apps(
+            &["ms-teams.exe".into(), "explorer.exe".into()],
+            &["Microsoft Teams".into(), "Inbox".into()],
+        );
+        assert!(idle.is_empty());
+        let meeting = detect_call_apps(
+            &["ms-teams.exe".into(), "chrome.exe".into()],
+            &[
+                "Weekly sync | Microsoft Teams".into(),
+                "Google Meet - abc-defg".into(),
+            ],
+        );
+        let keys: Vec<&str> = meeting.iter().map(|(k, _)| k.as_str()).collect();
+        assert!(keys.contains(&"teams"));
+        assert!(keys.contains(&"meet"));
+        assert!(detect_call_apps(&["Zoom.exe".into()], &[])
+            .iter()
+            .any(|(k, _)| k == "zoom"));
+    }
+
+    #[test]
+    fn call_policy_uses_provider_override_then_default() {
+        let mut settings = Settings::default();
+        assert_eq!(call_policy(&settings, "zoom"), "ask");
+        settings.meetings.default_policy = "never_offer".into();
+        assert_eq!(call_policy(&settings, "zoom"), "never_offer");
+        settings
+            .meetings
+            .providers
+            .push(crate::settings::MeetingProvider {
+                key: "zoom".into(),
+                label: "Zoom".into(),
+                policy: "always_record".into(),
+            });
+        assert_eq!(call_policy(&settings, "zoom"), "always_record");
+        assert_eq!(call_policy(&settings, "teams"), "never_offer");
+    }
+
+    #[test]
+    fn label_speakers_assigns_them_and_you() {
+        let mut remote = vec![
+            MeetingSegment {
+                speaker: "Them".into(),
+                start_ms: 0,
+                end_ms: 1000,
+                text: " hi ".into(),
+            },
+            MeetingSegment {
+                speaker: "Speaker 2".into(),
+                start_ms: 1000,
+                end_ms: 2000,
+                text: "yo".into(),
+            },
+            MeetingSegment {
+                speaker: "them".into(),
+                start_ms: 2000,
+                end_ms: 3000,
+                text: "again".into(),
+            },
+        ];
+        label_speakers(&mut remote, false);
+        assert_eq!(remote[0].speaker, "Speaker 1");
+        assert_eq!(remote[0].text, "hi");
+        assert_eq!(remote[1].speaker, "Speaker 2");
+        assert_eq!(remote[2].speaker, "Speaker 1");
+        let mut mic = vec![MeetingSegment {
+            speaker: "Speaker 9".into(),
+            start_ms: 0,
+            end_ms: 1,
+            text: "x".into(),
+        }];
+        label_speakers(&mut mic, true);
+        assert_eq!(mic[0].speaker, "You");
     }
 }

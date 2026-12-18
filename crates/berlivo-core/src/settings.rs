@@ -85,9 +85,12 @@ impl Retention {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ThemeChoice {
+    /// Resolves to the primary light "Got Wood?" theme.
     #[default]
     System,
+    /// Secondary dark oak theme with the same embossed wood craft.
     Dark,
+    /// Primary warm light-wood theme.
     Light,
 }
 
@@ -226,6 +229,8 @@ pub struct AudioSettings {
     pub recording_duck_volume: f32,
     /// Extra silence in milliseconds captured after releasing the shortcut.
     pub release_tail_ms: u64,
+    /// Input sensitivity 0..1 for the VU meter / waveform display.
+    pub sensitivity: f32,
 }
 
 impl Default for AudioSettings {
@@ -241,6 +246,7 @@ impl Default for AudioSettings {
             recording_audio_behavior: AudioBehavior::Duck,
             recording_duck_volume: 0.2,
             release_tail_ms: 180,
+            sensitivity: 0.5,
         }
     }
 }
@@ -257,6 +263,8 @@ pub struct OutputSettings {
     pub smart_spacing: bool,
     pub paste_delay_ms: u64,
     pub restore_clipboard: bool,
+    /// Chinese script output: `none`, `simplified`, `traditional_tw`, `traditional_hk`.
+    pub chinese_script: String,
 }
 
 impl Default for OutputSettings {
@@ -271,6 +279,7 @@ impl Default for OutputSettings {
             smart_spacing: false,
             paste_delay_ms: 90,
             restore_clipboard: true,
+            chinese_script: "none".into(),
         }
     }
 }
@@ -421,10 +430,23 @@ impl Default for HistorySettings {
     }
 }
 
+/// Per-app call policy for meeting detection.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MeetingProvider {
+    pub key: String,
+    pub label: String,
+    /// `ask`, `always_record` or `never_offer`.
+    pub policy: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MeetingsSettings {
     pub enabled: bool,
+    pub providers: Vec<MeetingProvider>,
+    pub stop_when_call_ends: bool,
+    pub live_transcription: bool,
     pub hotkey: Option<String>,
     pub output_folder: Option<String>,
     pub summaries: SummariesMode,
@@ -447,6 +469,9 @@ impl Default for MeetingsSettings {
     fn default() -> Self {
         Self {
             enabled: true,
+            providers: Vec::new(),
+            stop_when_call_ends: false,
+            live_transcription: true,
             hotkey: None,
             output_folder: None,
             summaries: SummariesMode::Cloud,
@@ -477,6 +502,24 @@ pub struct CaptureSettings {
     pub format: String,
     pub media_days: u32,
     pub bundle_days: u32,
+    /// Which capture to take when the shortcut fires: `area`, `window`, `screen` or `pick`.
+    pub kind: String,
+    /// Picker countdown in seconds (0, 2, 3, 5 or 10).
+    pub timer_seconds: u64,
+    /// Save stills in Capture history / quick-access cards.
+    pub history_enabled: bool,
+    pub history_days: u64,
+    /// Target for a finished still: `none`, `markup` or `pin`.
+    pub destination: String,
+    /// Copy without writing a file/history entry.
+    pub copy_only: bool,
+    /// Video screen recording (Labs › Screen recording): fps and max long edge.
+    pub record_hotkey: Option<String>,
+    pub record_fps: u32,
+    pub record_mic: String,
+    pub record_system_audio: bool,
+    /// Annotate/OpenCode delivery endpoint (optional HTTP URL, empty = local only).
+    pub delivery_url: Option<String>,
 }
 
 impl Default for CaptureSettings {
@@ -489,6 +532,17 @@ impl Default for CaptureSettings {
             format: "png".into(),
             media_days: 7,
             bundle_days: 30,
+            kind: "area".into(),
+            timer_seconds: 0,
+            history_enabled: true,
+            history_days: 7,
+            destination: "none".into(),
+            copy_only: false,
+            record_hotkey: Some("ctrl+shift+5".into()),
+            record_fps: 12,
+            record_mic: "default".into(),
+            record_system_audio: false,
+            delivery_url: None,
         }
     }
 }
@@ -604,6 +658,24 @@ pub struct Labs {
     pub api_processing: bool,
     pub api_timestamps: bool,
     pub windows_proxy_sign_in: bool,
+    pub keep_cancelled_words: bool,
+    pub meeting_microphone_mute: bool,
+    pub meeting_radar: bool,
+    pub meeting_radar_terms: Vec<String>,
+    pub meeting_audio_source: bool,
+    pub meeting_audio_source_choice: String,
+    pub meeting_exclude_dictation: bool,
+    pub screenshots: bool,
+    pub screen_recording: bool,
+    pub unified_capture: bool,
+    pub annotate_last_session: bool,
+    pub annotate_repeat_send: bool,
+    pub annotate_agent_tools: bool,
+    pub copy_capture_zip: bool,
+    pub stop_any_call_recording: bool,
+    pub meet_app_speaker_names: bool,
+    /// Allow `js:`/`ts:`/`cmd:` mode transformations to run external programs.
+    pub custom_transforms: bool,
 }
 
 impl Default for Labs {
@@ -676,6 +748,23 @@ impl Default for Labs {
             api_processing: false,
             api_timestamps: true,
             windows_proxy_sign_in: false,
+            keep_cancelled_words: false,
+            meeting_microphone_mute: false,
+            meeting_radar: false,
+            meeting_radar_terms: Vec::new(),
+            meeting_audio_source: false,
+            meeting_audio_source_choice: "all".into(),
+            meeting_exclude_dictation: false,
+            screenshots: false,
+            screen_recording: false,
+            unified_capture: false,
+            annotate_last_session: false,
+            annotate_repeat_send: false,
+            annotate_agent_tools: false,
+            copy_capture_zip: false,
+            stop_any_call_recording: false,
+            meet_app_speaker_names: false,
+            custom_transforms: false,
         }
     }
 }
@@ -1014,8 +1103,15 @@ pub fn canonical_path(key: &str) -> Result<String> {
         "sound_theme" => "audio.sound_theme",
         "recording_audio_behavior" => "audio.recording_audio_behavior",
         "recording_duck_volume" => "audio.recording_duck_volume",
+        "sensitivity" => "audio.sensitivity",
+        "microphone_sensitivity" => "audio.sensitivity",
+        "release_tail_ms" => "audio.release_tail_ms",
+        "keep_microphone_open_seconds" => "audio.keep_microphone_open_seconds",
         "clean_up_what_i_say" => "output.clean_up_what_i_say",
         "vocabulary_boost" => "output.vocabulary_boost",
+        "chinese_script" => "output.chinese_script",
+        "transcription.chinese_script" => "output.chinese_script",
+        "smart_spacing" => "output.smart_spacing",
         "history_retention" => "history.retention",
         "pause_browser_media" => "audio.recording_audio_behavior",
         "share_dictation_shortcut" => "labs.share_shortcut",

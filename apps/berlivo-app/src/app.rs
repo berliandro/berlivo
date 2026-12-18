@@ -1,7 +1,9 @@
 //! Application state, event handling and platform wiring for Berlivo.
 //! All UI drawing lives in the child `ui` module.
 
+mod radio;
 mod ui;
+mod wood;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -10,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use berlivo_core::autostart;
 use berlivo_core::harness::{Harness, ModelSelection};
-use berlivo_core::history::{load_pruned, HistoryEntry, HistoryStore};
+use berlivo_core::history::{load_pruned, HistoryEntry, HistoryStore, UsageRollup};
 use berlivo_core::meetings::{
     close_chapters, export_markdown, finish_transcription, heuristic_chapters,
     segments_from_provider, to_markdown, Meeting, MeetingStatus, MeetingStore, TranscriptSnapshot,
@@ -18,7 +20,8 @@ use berlivo_core::meetings::{
 use berlivo_core::paths::AppPaths;
 use berlivo_core::postprocess::{self, ProcessOptions};
 use berlivo_core::provider::{
-    catalog_model, now_ms, ProviderId, QuotaSnapshot, RemoteModel, SttRequest, TranscriptionMode,
+    catalog_model, now_ms, speech_catalog, ProviderId, QuotaSnapshot, RemoteModel, SttRequest,
+    TranscriptionMode,
 };
 use berlivo_core::secrets::{SecretStore, Secrets};
 use berlivo_core::settings::{DictationMode, Settings, ShortcutMode, SummariesMode};
@@ -28,10 +31,10 @@ use eframe::egui;
 use serde_json::{json, Value};
 
 use crate::api::{self, LocalApiInfo};
-use crate::audio_capture::{MicRecorder, RecordedAudio};
+use crate::audio_capture::{MicCapture as MicRecorder, RecordedAudio};
 use crate::engine::{self, DictationDone, DictationJob, MeetingFinished, PasteMode, WorkerEvent};
 use crate::hotkeys::{self, HookConfig};
-use crate::messages::{AppCommand, HotkeyAction, HotkeyKind, TrayAction};
+use crate::messages::{AppCommand, HotkeyAction, HotkeyKind, HudAction, TrayAction};
 use crate::platform::{self, ForegroundInfo, PasteOptions};
 use crate::tray::{self, TrayHandle};
 
@@ -110,6 +113,8 @@ pub struct ModeEditor {
     pub transformations: Vec<String>,
     pub neutral_voice: bool,
     pub prompt_rewrite: bool,
+    pub speech_model: String,
+    pub speech_language: String,
     pub test_input: String,
     pub test_output: String,
     pub dirty: bool,
@@ -157,6 +162,18 @@ pub struct UiState {
     pub settings_mic_list: Vec<String>,
     pub settings_mic_default: Option<String>,
     pub history_retranscribing: bool,
+    pub call_prompt: Option<(String, String)>,
+    pub history_fix_id: Option<u64>,
+    pub history_fix_text: String,
+    pub models_query: String,
+    pub models_sort_az: bool,
+    pub settings_search: String,
+    pub palette_open: bool,
+    pub custom_transform: String,
+    pub activity_filter: String,
+    pub keyboard_layout_input: String,
+    pub keyboard_model_input: String,
+    pub keyboard_language_input: String,
 }
 
 impl Default for UiState {
@@ -201,6 +218,18 @@ impl Default for UiState {
             settings_mic_list: Vec::new(),
             settings_mic_default: None,
             history_retranscribing: false,
+            call_prompt: None,
+            history_fix_id: None,
+            history_fix_text: String::new(),
+            models_query: String::new(),
+            models_sort_az: false,
+            settings_search: String::new(),
+            palette_open: false,
+            custom_transform: String::new(),
+            activity_filter: String::new(),
+            keyboard_layout_input: String::new(),
+            keyboard_model_input: String::new(),
+            keyboard_language_input: String::new(),
         }
     }
 }
@@ -252,15 +281,22 @@ pub struct BerlivoApp {
     pub ui: UiState,
     pub dark: bool,
     theme_initialized: bool,
+    pub cmd_tx: Sender<AppCommand>,
     pub cmd_rx: Receiver<AppCommand>,
     pub worker_rx: Receiver<WorkerEvent>,
     pub worker_tx: Sender<WorkerEvent>,
+    pub radio: radio::RadioArt,
     hook_cfg: Sender<HookConfig>,
     pub state: EngineState,
     pub recorder: Option<MicRecorder>,
+    /// Warm microphone kept open between dictations for pre-roll.
+    pub idle_mic: Option<MicRecorder>,
+    idle_mic_since: Option<Instant>,
+    audio_restore: Option<crate::windows_audio::AudioRestore>,
     /// Developer self-test audio substituted for the microphone.
     dev_audio: Option<RecordedAudio>,
     pub rec_started: Option<Instant>,
+    last_recording_elapsed: Duration,
     pub rec_meta: Option<RecordingMeta>,
     pub busy_label: String,
     pub last_result: Option<LastResult>,
@@ -271,10 +307,20 @@ pub struct BerlivoApp {
     live_last_spawn: Instant,
     pub level: f32,
     pub meeting_recorder: Option<MicRecorder>,
+    pub meeting_system: Option<crate::windows_audio::LoopbackCapture>,
     pub active_meeting: Option<Meeting>,
     pub meeting_started: Option<Instant>,
     pub meeting_transcribing: Option<String>,
     pub meeting_level: f32,
+    pub meeting_live_text: String,
+    meeting_live_chunks: Vec<(u64, String)>,
+    meeting_live_sent_ms: u64,
+    meeting_live_inflight: bool,
+    meeting_live_last: Instant,
+    last_call_poll: Instant,
+    pub detected_call: Option<(String, String)>,
+    pub usage_rollup: UsageRollup,
+    pub history_retranscribing_id: Option<u64>,
     pub model_switched: bool,
     pub window_hidden: bool,
     pub quitting: bool,
@@ -314,8 +360,9 @@ impl BerlivoApp {
         let (hook_cfg, _hook_handle) = hotkeys::spawn_hook(
             cmd_tx.clone(),
             bindings,
-            settings.general.double_tap_lock,
+            settings.general.double_tap_lock || settings.general.double_tap_only,
             settings.labs.hold_through_keys,
+            settings.labs.share_shortcut,
         );
         let tray = tray::start_tray(cmd_tx.clone());
         let api_info = if settings.local_api.enabled {
@@ -338,6 +385,8 @@ impl BerlivoApp {
             // Berlivo always uses the flat grouped settings layout; the lab is
             // kept as a parity toggle.
         }
+        let usage_rollup = UsageRollup::load(&paths.local_dir.join("usage.json"));
+        let radio = radio::RadioArt::new(&cc.egui_ctx);
         let mut app = Self {
             paths,
             settings,
@@ -348,14 +397,20 @@ impl BerlivoApp {
             ui,
             dark: true,
             theme_initialized: false,
+            cmd_tx,
             cmd_rx,
             worker_rx,
             worker_tx,
+            radio,
             hook_cfg,
             state: EngineState::Idle,
             recorder: None,
+            idle_mic: None,
+            idle_mic_since: None,
+            audio_restore: None,
             dev_audio: None,
             rec_started: None,
+            last_recording_elapsed: Duration::ZERO,
             rec_meta: None,
             busy_label: String::new(),
             last_result: None,
@@ -366,10 +421,20 @@ impl BerlivoApp {
             live_last_spawn: Instant::now() - Duration::from_secs(10),
             level: 0.0,
             meeting_recorder: None,
+            meeting_system: None,
             active_meeting: None,
             meeting_started: None,
             meeting_transcribing: None,
             meeting_level: 0.0,
+            meeting_live_text: String::new(),
+            meeting_live_chunks: Vec::new(),
+            meeting_live_sent_ms: 0,
+            meeting_live_inflight: false,
+            meeting_live_last: Instant::now() - Duration::from_secs(10),
+            last_call_poll: Instant::now() - Duration::from_secs(10),
+            detected_call: None,
+            usage_rollup,
+            history_retranscribing_id: None,
             model_switched: false,
             window_hidden: hidden,
             quitting: false,
@@ -383,6 +448,8 @@ impl BerlivoApp {
         app.ui.meeting_selected = app.meetings.meetings.first().map(|m| m.id.clone());
         app.sync_mics();
         app.sync_mode_editor();
+        app.load_remote_models_cache();
+        app.warm_mic();
         if std::env::var("BERLIVO_SKIP_ONBOARDING").is_ok() {
             app.ui.onboarding_step = None;
         }
@@ -460,34 +527,31 @@ impl BerlivoApp {
         let dir = self.settings.meetings_dir(&self.paths);
         self.meetings = MeetingStore::load(&dir);
         self.ui.quota_snapshots = self.harness.all_snapshots();
+        self.push_hook_config();
+    }
+
+    fn push_hook_config(&self) {
         let _ = self
             .hook_cfg
             .send(HookConfig::Bindings(hotkeys::default_bindings(
                 &self.settings,
             )));
         let _ = self.hook_cfg.send(HookConfig::DoubleTapLock(
-            self.settings.general.double_tap_lock,
+            self.settings.general.double_tap_lock || self.settings.general.double_tap_only,
         ));
         let _ = self.hook_cfg.send(HookConfig::HoldThroughKeys(
             self.settings.labs.hold_through_keys,
         ));
+        let _ = self
+            .hook_cfg
+            .send(HookConfig::ShareShortcut(self.settings.labs.share_shortcut));
     }
 
     pub fn save_settings(&mut self) {
         if let Err(error) = self.settings.save(&self.paths) {
             self.toast(format!("Could not save settings: {error}"));
         }
-        let _ = self
-            .hook_cfg
-            .send(HookConfig::Bindings(hotkeys::default_bindings(
-                &self.settings,
-            )));
-        let _ = self.hook_cfg.send(HookConfig::DoubleTapLock(
-            self.settings.general.double_tap_lock,
-        ));
-        let _ = self.hook_cfg.send(HookConfig::HoldThroughKeys(
-            self.settings.labs.hold_through_keys,
-        ));
+        self.push_hook_config();
         self.harness.set_policy(self.settings.harness_policy());
     }
 
@@ -534,23 +598,20 @@ impl BerlivoApp {
     // Theme
 
     pub fn apply_theme(&mut self, ctx: &egui::Context, force: bool) {
-        let system_dark = ctx.input(|i| {
-            i.raw
-                .system_theme
-                .map(|t| t == egui::Theme::Dark)
-                .unwrap_or(true)
-        });
+        // The warm light "Got Wood?" wood kit is Berlivo's primary look:
+        // "System" resolves to Light. Dark oak is an explicit opt-in with the
+        // same embossed wood controls.
         let chosen = if self.settings.labs.appearance {
             match self.settings.labs.appearance_theme.as_str() {
-                "light" => false,
                 "dark" => true,
-                _ => system_dark,
+                "light" => false,
+                _ => false,
             }
         } else {
             match self.settings.general.theme {
                 berlivo_core::settings::ThemeChoice::Dark => true,
                 berlivo_core::settings::ThemeChoice::Light => false,
-                berlivo_core::settings::ThemeChoice::System => system_dark,
+                berlivo_core::settings::ThemeChoice::System => false,
             }
         };
         if force || !self.theme_initialized || self.dark != chosen {
@@ -634,17 +695,14 @@ impl BerlivoApp {
     }
 
     fn sync_capture_hotkey(&mut self) {
-        let _ = self
-            .hook_cfg
-            .send(HookConfig::Bindings(hotkeys::default_bindings(
-                &self.settings,
-            )));
+        self.push_hook_config();
     }
 
     fn handle_commands(&mut self, ctx: &egui::Context) {
         while let Ok(command) = self.cmd_rx.try_recv() {
             match command {
                 AppCommand::Hotkey(action, kind) => self.handle_hotkey(ctx, action, kind),
+                AppCommand::Hud(action) => self.handle_hud(ctx, action),
                 AppCommand::Tray(action) => self.handle_tray(ctx, action),
                 AppCommand::Api {
                     method,
@@ -684,6 +742,25 @@ impl BerlivoApp {
                     }
                 }
                 WorkerEvent::MeetingFinished(finished) => self.handle_meeting_finished(*finished),
+                WorkerEvent::MeetingLive {
+                    meeting_id,
+                    start_ms,
+                    text,
+                    error,
+                } => self.handle_meeting_live(meeting_id, start_ms, text, error),
+                WorkerEvent::MeetingImported(result) => match result {
+                    Ok(id) => {
+                        self.meetings =
+                            MeetingStore::load(&self.settings.meetings_dir(&self.paths));
+                        self.ui.meeting_selected = Some(id.clone());
+                        self.ui.meeting_msg = Some(format!("Imported audio as meeting {id}."));
+                    }
+                    Err(error) => self.ui.meeting_msg = Some(format!("Import failed: {error}")),
+                },
+                WorkerEvent::CaptureDone(result) => self.handle_capture_done(result),
+                WorkerEvent::HistoryRetranscribed { id, result } => {
+                    self.handle_history_retranscribed(id, result)
+                }
                 WorkerEvent::UpdateProgress { done, total, asset } => {
                     self.ui.update.progress = (done, total, asset);
                 }
@@ -742,17 +819,6 @@ impl BerlivoApp {
                     }
                     self.ui.providers.message = Some(summary.trim().to_owned());
                 }
-                WorkerEvent::CaptureDone(result) => match result {
-                    Ok(path) => {
-                        let text = path.to_string_lossy().into_owned();
-                        self.ui.screenshot_latest = Some(text.clone());
-                        self.ui.capture_msg = Some(format!("Saved screenshot to {text}"));
-                        self.toast("Screenshot saved and copied.");
-                    }
-                    Err(error) => {
-                        self.ui.capture_msg = Some(format!("Screenshot failed: {error}"));
-                    }
-                },
                 WorkerEvent::MeetingRetranscribed(result) => {
                     self.ui.history_retranscribing = false;
                     match result {
@@ -802,6 +868,569 @@ impl BerlivoApp {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
+    }
+
+    // ------------------------------------------------------------------
+    // Microphone lifecycle, HUD actions, call detection, meeting live text
+
+    fn warm_mic(&mut self) {
+        if self.idle_mic.is_some() || std::env::var("BERLIVO_DEV_WAV").is_ok() {
+            return;
+        }
+        if self.settings.audio.release_microphone_while_idle
+            || self.settings.audio.keep_microphone_open_seconds == 0
+        {
+            return;
+        }
+        match MicRecorder::open(
+            self.settings.audio.microphone.as_deref(),
+            self.settings.audio.avoid_bluetooth_microphone,
+        ) {
+            Ok(mic) => {
+                self.idle_mic = Some(mic);
+                self.idle_mic_since = Some(Instant::now());
+            }
+            Err(error) => crate::hotkeys::log_line(&format!("mic warm-up skipped: {error}")),
+        }
+    }
+
+    fn retire_mic(&mut self, recorder: MicRecorder) {
+        if self.settings.audio.release_microphone_while_idle
+            || self.settings.audio.keep_microphone_open_seconds == 0
+        {
+            recorder.close();
+        } else {
+            recorder.set_muted(false);
+            self.idle_mic = Some(recorder);
+            self.idle_mic_since = Some(Instant::now());
+        }
+    }
+
+    fn take_recorded_audio(&mut self, tail_ms: u64) -> Option<RecordedAudio> {
+        if let Some(audio) = self.dev_audio.take() {
+            return Some(audio);
+        }
+        let recorder = self.recorder.take()?;
+        if tail_ms > 0 {
+            std::thread::sleep(Duration::from_millis(tail_ms.min(2000)));
+        }
+        let audio = recorder.end_recording();
+        self.retire_mic(recorder);
+        Some(audio)
+    }
+
+    fn end_audio_behavior(&mut self) {
+        crate::windows_audio::restore_audio_behavior(self.audio_restore.take());
+        if let Some(recorder) = &self.meeting_recorder {
+            recorder.set_muted(false);
+        }
+    }
+
+    fn handle_hud(&mut self, _ctx: &egui::Context, action: HudAction) {
+        match action {
+            HudAction::Stop => {
+                if self.state == EngineState::Recording {
+                    let _ = self.stop_recording(false, false);
+                }
+            }
+            HudAction::Cancel => {
+                if self.state == EngineState::Recording {
+                    let _ = self.stop_recording(true, false);
+                }
+            }
+            HudAction::ToggleLock => {
+                if let Some(meta) = &mut self.rec_meta {
+                    meta.locked = !meta.locked;
+                    let locked = meta.locked;
+                    self.toast(if locked {
+                        "Hands-free: press the shortcut again or click Stop when finished."
+                    } else {
+                        "Hold-to-talk: release the shortcut to finish."
+                    });
+                }
+            }
+            HudAction::ToggleRaw => {
+                if let Some(meta) = &mut self.rec_meta {
+                    meta.raw_mode = !meta.raw_mode;
+                }
+            }
+        }
+    }
+
+    fn tick_meeting_live(&mut self) {
+        if !self.settings.meetings.live_transcription
+            || self.meeting_live_inflight
+            || self.meeting_recorder.is_none()
+        {
+            return;
+        }
+        if self.meeting_live_last.elapsed() < Duration::from_millis(2500) {
+            return;
+        }
+        let Some((chunk, start_ms, total_ms, id, language)) = (|| {
+            let recorder = self.meeting_recorder.as_ref()?;
+            let snapshot = recorder.snapshot_active();
+            let total_ms = snapshot.duration_ms();
+            if total_ms < 2200 {
+                return None;
+            }
+            if self.meeting_live_sent_ms > 0
+                && total_ms.saturating_sub(self.meeting_live_sent_ms) < 1800
+            {
+                return None;
+            }
+            let start_ms = if self.meeting_live_sent_ms == 0 {
+                0
+            } else {
+                self.meeting_live_sent_ms.saturating_sub(400)
+            };
+            let channels = usize::from(snapshot.channels.max(1));
+            let start_sample = ((start_ms as usize * snapshot.sample_rate as usize / 1000)
+                * channels)
+                .min(snapshot.samples.len());
+            let chunk = RecordedAudio {
+                samples: snapshot.samples[start_sample..].to_vec(),
+                sample_rate: snapshot.sample_rate,
+                channels: snapshot.channels,
+            };
+            if chunk.duration_ms() < 500 {
+                return None;
+            }
+            let meeting = self.active_meeting.as_ref()?;
+            let language = if meeting.language == "auto" {
+                None
+            } else {
+                Some(meeting.language.clone())
+            };
+            Some((chunk, start_ms, total_ms, meeting.id.clone(), language))
+        })() else {
+            return;
+        };
+        self.meeting_live_inflight = true;
+        self.meeting_live_last = Instant::now();
+        self.meeting_live_sent_ms = total_ms;
+        let settings = self.settings.clone();
+        let secrets = self.secrets_store.load();
+        let quota = self.paths.quota_file.clone();
+        let tx = self.worker_tx.clone();
+        std::thread::spawn(move || {
+            engine::run_meeting_live(id, start_ms, chunk, settings, secrets, language, quota, tx);
+        });
+    }
+
+    fn handle_meeting_live(
+        &mut self,
+        meeting_id: String,
+        start_ms: u64,
+        text: String,
+        error: Option<String>,
+    ) {
+        self.meeting_live_inflight = false;
+        if let Some(error) = error {
+            crate::hotkeys::log_line(&format!("meeting live chunk failed: {error}"));
+            return;
+        }
+        if self.active_meeting.as_ref().map(|m| m.id.as_str()) != Some(meeting_id.as_str()) {
+            return;
+        }
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let before = self.meeting_live_text.clone();
+        self.meeting_live_chunks
+            .push((start_ms, trimmed.to_owned()));
+        self.meeting_live_chunks.sort_by_key(|(start, _)| *start);
+        // Deduplicate overlapping text from the 400 ms overlap.
+        let mut merged = String::new();
+        for (_, chunk) in &self.meeting_live_chunks {
+            for word in chunk.split_whitespace() {
+                if !merged.is_empty() {
+                    merged.push(' ');
+                }
+                merged.push_str(word);
+            }
+        }
+        self.meeting_live_text = merged;
+        if self.settings.labs.meeting_radar {
+            let terms: Vec<String> = if self.settings.labs.meeting_radar_terms.is_empty() {
+                self.settings
+                    .vocabulary
+                    .iter()
+                    .map(|v| v.term.clone())
+                    .collect()
+            } else {
+                self.settings.labs.meeting_radar_terms.clone()
+            };
+            let lower_before = before.to_lowercase();
+            let lower_now = self.meeting_live_text.to_lowercase();
+            for term in terms {
+                let t = term.trim().to_lowercase();
+                if !t.is_empty() && !lower_before.contains(&t) && lower_now.contains(&t) {
+                    self.toast(format!("Meeting radar: “{}” heard.", term.trim()));
+                    self.log_event("meeting", &format!("radar term heard: {term}"));
+                }
+            }
+        }
+    }
+
+    fn tick_call_detection(&mut self) {
+        if self.last_call_poll.elapsed() < Duration::from_secs(2) {
+            return;
+        }
+        self.last_call_poll = Instant::now();
+        let detected = platform::detect_call_apps();
+        self.handle_call_detected(detected);
+    }
+
+    fn handle_call_detected(&mut self, detected: Vec<(String, String)>) {
+        let primary = detected.first().cloned();
+        let previous = self.detected_call.clone();
+        match &primary {
+            Some((key, _label)) => {
+                let changed = previous.as_ref().map(|(k, _)| k) != Some(key);
+                let idle = self.active_meeting.is_none()
+                    && self.meeting_recorder.is_none()
+                    && self.meeting_transcribing.is_none();
+                if changed && idle && self.settings.meetings.enabled {
+                    let policy = berlivo_core::meetings::call_policy(&self.settings, key);
+                    match policy.as_str() {
+                        "always_record" => {
+                            self.log_event(
+                                "meeting",
+                                &format!("call detected ({key}); auto-recording"),
+                            );
+                            self.ui.call_prompt = None;
+                            let _ = self.start_meeting_recording();
+                        }
+                        "never_offer" => {
+                            self.ui.call_prompt = None;
+                        }
+                        _ => {
+                            self.log_event(
+                                "meeting",
+                                &format!("call detected ({key}); offering to record"),
+                            );
+                            self.ui.call_prompt = primary.clone();
+                        }
+                    }
+                }
+            }
+            None => {
+                self.ui.call_prompt = None;
+                if previous.is_some()
+                    && self.meeting_recorder.is_some()
+                    && (self.settings.meetings.stop_when_call_ends
+                        || self.settings.labs.stop_any_call_recording)
+                {
+                    self.log_event("meeting", "call ended; stopping meeting recording");
+                    let _ = self.stop_meeting_recording();
+                }
+            }
+        }
+        self.detected_call = primary;
+    }
+
+    fn handle_capture_done(&mut self, result: Result<PathBuf, String>) {
+        match result {
+            Ok(path) if path.as_os_str().is_empty() => {
+                self.ui.capture_msg = Some("Screenshot copied to the clipboard.".into());
+                self.log_event("capture", "copied screenshot to clipboard");
+            }
+            Ok(path) => {
+                let label = path.to_string_lossy().into_owned();
+                self.ui.screenshot_latest = Some(label.clone());
+                self.ui.capture_msg = Some(format!("Saved screenshot to {label}"));
+                self.log_event("capture", &format!("saved screenshot {label}"));
+            }
+            Err(error) => {
+                self.ui.capture_msg = Some(format!("Screenshot failed: {error}"));
+            }
+        }
+    }
+
+    fn push_mic_muted_for_dictation(&mut self) {
+        if (self.settings.labs.meeting_microphone_mute
+            || self.settings.labs.meeting_exclude_dictation)
+            && self.meeting_recorder.is_some()
+        {
+            if let Some(recorder) = &self.meeting_recorder {
+                recorder.set_muted(true);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // History extras: playback, re-transcription, learned corrections
+
+    pub fn play_history_audio(&mut self, id: u64) -> Result<(), String> {
+        let path = self
+            .history
+            .entries
+            .iter()
+            .find(|e| e.id == id)
+            .and_then(|e| e.recording.clone())
+            .ok_or_else(|| "recording not kept for this entry".to_owned())?;
+        let path = PathBuf::from(path);
+        if !path.exists() {
+            return Err("kept recording file is missing".into());
+        }
+        crate::windows_audio::stop_sound();
+        if crate::windows_audio::play_wav_async(&path) {
+            self.toast("Playing kept recording.");
+            Ok(())
+        } else {
+            Err("could not play recording".into())
+        }
+    }
+
+    pub fn stop_history_audio(&mut self) {
+        crate::windows_audio::stop_sound();
+    }
+
+    pub fn retranscribe_history(&mut self, id: u64) {
+        let Some(entry) = self.history.entries.iter().find(|e| e.id == id).cloned() else {
+            return;
+        };
+        let Some(bytes) = self.history.recording_bytes(id) else {
+            self.toast("Kept audio is missing for this entry.");
+            return;
+        };
+        let settings = self.settings.clone();
+        let secrets = self.secrets_store.load();
+        let quota = self.paths.quota_file.clone();
+        let tx = self.worker_tx.clone();
+        self.history_retranscribing_id = Some(id);
+        self.ui.history_retranscribing = true;
+        self.toast("Re-transcribing kept audio with the current model…");
+        std::thread::spawn(move || {
+            let result =
+                (|| -> Result<(String, String, String, String, Option<String>, u64), String> {
+                    // Kept recordings are already 16 kHz mono WAV written by the app.
+                    let decoded =
+                        berlivo_core::audio::decode_wav(&bytes).map_err(|e| e.to_string())?;
+                    let wav = bytes.clone();
+                    let duration_ms = decoded.duration_ms();
+                    let harness = Harness::new(settings.harness_policy(), secrets, Some(quota));
+                    let language = entry.language.clone().filter(|l| {
+                        !l.eq_ignore_ascii_case("auto") && !l.eq_ignore_ascii_case("multi")
+                    });
+                    let request = SttRequest {
+                        audio: wav,
+                        filename: "history-retranscribe.wav".into(),
+                        model: String::new(),
+                        language: language.clone(),
+                        language_hints: Vec::new(),
+                        prompt: None,
+                        vocabulary: settings.vocabulary.iter().map(|v| v.term.clone()).collect(),
+                        timestamps: false,
+                        diarize: false,
+                        mode: TranscriptionMode::Verbatim,
+                        duration_ms,
+                    };
+                    let outcome = harness.transcribe(request).map_err(|e| e.to_string())?;
+                    let mode = postprocess::select_mode(
+                        &settings,
+                        Some(&entry.application),
+                        entry.browser_host.as_deref(),
+                    )
+                    .clone();
+                    let options = ProcessOptions {
+                        language: outcome.result.language.clone().unwrap_or_else(|| {
+                            entry.language.clone().unwrap_or_else(|| "auto".into())
+                        }),
+                        raw_mode: false,
+                        labs: settings.labs.clone(),
+                        output: settings.output.clone(),
+                        mode,
+                        vocabulary: settings.vocabulary.clone(),
+                        clipboard_text: None,
+                        cjk_spacing: true,
+                    };
+                    let raw = outcome.result.text.trim().to_owned();
+                    let final_text = postprocess::finalize(&raw, &options);
+                    Ok((
+                        final_text,
+                        raw,
+                        outcome.result.provider.as_str().to_owned(),
+                        outcome.result.model.clone(),
+                        outcome.result.language.clone(),
+                        outcome.result.latency_ms,
+                    ))
+                })();
+            let _ = tx.send(WorkerEvent::HistoryRetranscribed { id, result });
+        });
+    }
+
+    fn handle_history_retranscribed(
+        &mut self,
+        id: u64,
+        result: Result<(String, String, String, String, Option<String>, u64), String>,
+    ) {
+        self.history_retranscribing_id = None;
+        self.ui.history_retranscribing = false;
+        match result {
+            Ok((final_text, raw, provider, model, language, latency_ms)) => {
+                if let Some(entry) = self.history.entries.iter_mut().find(|e| e.id == id) {
+                    entry.final_text = final_text;
+                    entry.raw_text = Some(raw);
+                    entry.provider = Some(provider);
+                    entry.model = Some(model);
+                    if language.is_some() {
+                        entry.language = language;
+                    }
+                    entry.latency_ms = latency_ms;
+                }
+                let _ = self.history.save(self.settings.history.retention);
+                self.toast("Re-transcribed kept audio.");
+                self.log_event("history", &format!("re-transcribed entry {id}"));
+            }
+            Err(error) => {
+                self.toast(format!("Re-transcribe failed: {error}"));
+            }
+        }
+    }
+
+    /// Apply the user's edited text for a History entry and learn a
+    /// replacement rule from the differing words (Output fixes lab).
+    pub fn apply_history_correction(&mut self, id: u64) {
+        let Some(index) = self.history.entries.iter().position(|e| e.id == id) else {
+            return;
+        };
+        let original = self.history.entries[index].final_text.clone();
+        let corrected = self.ui.history_fix_text.trim().to_owned();
+        if corrected.is_empty() {
+            self.toast("Corrected text is empty.");
+            return;
+        }
+        let mut learned = None;
+        if self.settings.labs.output_fixes && corrected != original {
+            if let Some(rule) = postprocess::correction_replacement(&original, &corrected) {
+                let exists = self
+                    .settings
+                    .dictation_processing
+                    .default_mode
+                    .replacements
+                    .iter()
+                    .any(|r| {
+                        r.matched_phrase.eq_ignore_ascii_case(&rule.matched_phrase)
+                            && r.output == rule.output
+                    });
+                if !exists {
+                    self.settings
+                        .dictation_processing
+                        .default_mode
+                        .replacements
+                        .push(rule.clone());
+                    self.save_settings();
+                    learned = Some(rule);
+                }
+            }
+        }
+        self.history.entries[index].final_text = corrected;
+        let _ = self.history.save(self.settings.history.retention);
+        self.ui.history_fix_id = None;
+        self.ui.history_fix_text.clear();
+        if let Some(rule) = learned {
+            self.toast(format!(
+                "Saved correction and learned “{}” → “{}”.",
+                rule.matched_phrase, rule.output
+            ));
+        } else {
+            self.toast("Corrected history entry saved.");
+        }
+    }
+
+    /// Import an audio file as a finished meeting (diarized when enabled).
+    pub fn import_audio_as_meeting(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter(
+                "Audio",
+                &["wav", "mp3", "m4a", "ogg", "flac", "webm", "mp4"],
+            )
+            .pick_file()
+        else {
+            return;
+        };
+        self.ui.meeting_msg = Some("Importing and transcribing audio…".into());
+        let settings = self.settings.clone();
+        let secrets = self.secrets_store.load();
+        let quota = self.paths.quota_file.clone();
+        let dir = self.settings.meetings_dir(&self.paths);
+        let tx = self.worker_tx.clone();
+        std::thread::spawn(move || {
+            let result = (|| -> Result<String, String> {
+                let wav = berlivo_core::audio::file_to_wav_16k(&path).map_err(|e| e.to_string())?;
+                let decoded = berlivo_core::audio::decode_wav(&wav).map_err(|e| e.to_string())?;
+                let duration_ms = decoded.duration_ms();
+                let mut store = MeetingStore::load(&dir);
+                let mut meeting = store
+                    .create("auto", "imported")
+                    .map_err(|e| e.to_string())?;
+                meeting.title = path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "Imported audio".into());
+                meeting.status = MeetingStatus::Transcribing;
+                meeting.ended_at_ms = Some(now_ms());
+                meeting.duration_ms = duration_ms;
+                store.upsert(meeting.clone()).map_err(|e| e.to_string())?;
+                let harness = Harness::new(settings.harness_policy(), secrets, Some(quota));
+                let mut policy = settings.harness_policy();
+                policy.selected = ModelSelection::new(
+                    ProviderId::Gemini,
+                    settings.providers.gemini.default_speech_model.clone(),
+                );
+                policy.fallback_chain = vec![ProviderId::Gemini, ProviderId::Groq];
+                harness.set_policy(policy);
+                let request = SttRequest {
+                    audio: wav.clone(),
+                    filename: "meeting-import.wav".into(),
+                    model: String::new(),
+                    language: None,
+                    language_hints: Vec::new(),
+                    prompt: None,
+                    vocabulary: settings.vocabulary.iter().map(|v| v.term.clone()).collect(),
+                    timestamps: true,
+                    diarize: settings.meetings.diarization,
+                    mode: TranscriptionMode::Verbatim,
+                    duration_ms,
+                };
+                let outcome = harness.transcribe(request).map_err(|e| e.to_string())?;
+                let mut speaker_segments = segments_from_provider(
+                    &outcome.result,
+                    settings.meetings.diarization,
+                    "imported",
+                );
+                if settings.meetings.speaker_names {
+                    berlivo_core::meetings::label_speakers(&mut speaker_segments, false);
+                }
+                finish_transcription(&mut store, &mut meeting, &outcome.result, &wav, &settings)
+                    .map_err(|e| e.to_string())?;
+                if !speaker_segments.is_empty() {
+                    meeting.segments = speaker_segments;
+                }
+                meeting.title = path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| meeting.title.clone());
+                store.upsert(meeting.clone()).map_err(|e| e.to_string())?;
+                Ok(meeting.id)
+            })();
+            let _ = tx.send(WorkerEvent::MeetingImported(result));
+        });
+    }
+
+    pub fn stats_for_period(&self, since_ms: i64) -> berlivo_core::history::HistoryStats {
+        let now = now_ms();
+        self.history.stats_with_rollup(
+            since_ms,
+            now,
+            self.settings.general.typing_wpm,
+            Some(&self.usage_rollup),
+        )
     }
 
     fn handle_hotkey(&mut self, _ctx: &egui::Context, action: HotkeyAction, kind: HotkeyKind) {
@@ -867,8 +1496,17 @@ impl BerlivoApp {
         let toggle_mode = matches!(self.settings.general.shortcut_mode, ShortcutMode::Toggle);
         let terminal =
             action == HotkeyAction::TerminalPaste || self.settings.general.paste_with_shift;
+        // Double-tap only applies to hold-style shortcuts: a single tap is
+        // ignored; double-tapping starts hands-free and double-tapping again
+        // stops.
+        let double_tap_only = self.settings.general.double_tap_only
+            && !toggle_mode
+            && Self::action_uses_double_tap(action);
         match kind {
             HotkeyKind::Pressed => {
+                if double_tap_only {
+                    return;
+                }
                 if self.state == EngineState::Recording {
                     let locked = self.rec_meta.as_ref().map(|m| m.locked).unwrap_or(false);
                     if toggle_mode || locked {
@@ -894,6 +1532,9 @@ impl BerlivoApp {
                 }
             }
             HotkeyKind::Released => {
+                if double_tap_only {
+                    return;
+                }
                 if self.state == EngineState::Recording {
                     let stop = self.rec_meta.as_ref().is_some_and(|m| {
                         !m.locked && !m.from_toggle && m.active_source == action
@@ -907,18 +1548,29 @@ impl BerlivoApp {
                 }
             }
             HotkeyKind::DoubleTap => {
+                if double_tap_only {
+                    if self.state == EngineState::Recording {
+                        let _ = self.stop_recording(false, false);
+                    } else if self.state == EngineState::Idle {
+                        let _ =
+                            self.start_recording(raw, true, true, None, None, None, None, action);
+                    }
+                    return;
+                }
                 if self.state == EngineState::Recording {
                     if let Some(meta) = &mut self.rec_meta {
                         meta.locked = true;
-                        self.toast(
-                            "Hands-free: press the shortcut again or click Stop when finished.",
-                        );
                     }
+                    self.toast("Hands-free: press the shortcut again or click Stop when finished.");
                 } else if self.state == EngineState::Idle {
                     let _ = self.start_recording(raw, false, true, None, None, None, None, action);
                 }
             }
         }
+    }
+
+    fn action_uses_double_tap(action: HotkeyAction) -> bool {
+        matches!(action, HotkeyAction::Main | HotkeyAction::Second)
     }
 
     // ------------------------------------------------------------------
@@ -932,8 +1584,8 @@ impl BerlivoApp {
         locked: bool,
         from_toggle: bool,
         paste_mode_override: Option<PasteMode>,
-        language_override: Option<String>,
-        model_override: Option<String>,
+        mut language_override: Option<String>,
+        mut model_override: Option<String>,
         reply: Option<SyncSender<Result<Value, String>>>,
         source: HotkeyAction,
     ) -> Result<(), String> {
@@ -954,6 +1606,44 @@ impl BerlivoApp {
         } else {
             PasteMode::Normal
         };
+        // Per-app model switching (Modes › Speech) and Windows keyboard-layout
+        // switching fill any override the caller did not set.
+        if model_override.is_none() && language_override.is_none() {
+            if self.settings.labs.app_model_switching {
+                let mode = postprocess::select_mode(&self.settings, Some(&target.exe_name), None);
+                if let Some(speech) = &mode.speech {
+                    if !speech.model.trim().is_empty() {
+                        model_override = Some(speech.model.clone());
+                    }
+                    if !speech.language.trim().is_empty()
+                        && !speech.language.eq_ignore_ascii_case("auto")
+                    {
+                        language_override = Some(speech.language.clone());
+                    }
+                }
+            }
+            if model_override.is_none() && self.settings.labs.keyboard_model_switching_enabled {
+                if let Some(layout) = platform::foreground_keyboard_layout() {
+                    if let Some(mapping) = self
+                        .settings
+                        .labs
+                        .keyboard_model_switching_mappings
+                        .iter()
+                        .find(|(key, _)| normalize_layout_id(key) == normalize_layout_id(&layout))
+                        .map(|(_, value)| value.clone())
+                    {
+                        if !mapping.model.trim().is_empty() {
+                            model_override = Some(mapping.model.clone());
+                        }
+                        if !mapping.language.trim().is_empty()
+                            && !mapping.language.eq_ignore_ascii_case("auto")
+                        {
+                            language_override = Some(mapping.language.clone());
+                        }
+                    }
+                }
+            }
+        }
         if let Ok(path) = std::env::var("BERLIVO_DEV_WAV") {
             // Developer end-to-end test: feed a WAV file in place of the mic.
             let wav = berlivo_core::audio::file_to_wav_16k(std::path::Path::new(&path))
@@ -962,19 +1652,41 @@ impl BerlivoApp {
             self.dev_audio = Some(recorded);
             self.recorder = None;
         } else {
-            let recorder = match MicRecorder::start(
-                self.settings.audio.microphone.as_deref(),
-                self.settings.audio.avoid_bluetooth_microphone,
-            ) {
-                Ok(recorder) => recorder,
-                Err(error) => {
-                    self.last_error = Some(format!("microphone: {error}"));
-                    platform::play_tone(
-                        platform::Tone::Error,
-                        &self.settings.audio.sound_theme,
-                        self.settings.audio.sound_effect_volume,
-                    );
-                    return Err(format!("microphone: {error}"));
+            // Reuse the kept-open microphone (with its 320 ms pre-roll ring)
+            // when it matches the configured device; otherwise open a fresh one.
+            let desired = self
+                .settings
+                .audio
+                .microphone
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let reusable = self.idle_mic.take().filter(|mic| match desired {
+                Some(wanted) => mic
+                    .device_name
+                    .to_lowercase()
+                    .contains(&wanted.to_lowercase()),
+                None => true,
+            });
+            let recorder = if let Some(mic) = reusable {
+                mic.set_muted(false);
+                mic.begin_recording();
+                mic
+            } else {
+                match MicRecorder::start(
+                    self.settings.audio.microphone.as_deref(),
+                    self.settings.audio.avoid_bluetooth_microphone,
+                ) {
+                    Ok(recorder) => recorder,
+                    Err(error) => {
+                        self.last_error = Some(format!("microphone: {error}"));
+                        platform::play_tone(
+                            platform::Tone::Error,
+                            &self.settings.audio.sound_theme,
+                            self.settings.audio.sound_effect_volume,
+                        );
+                        return Err(format!("microphone: {error}"));
+                    }
                 }
             };
             if self.settings.audio.microphone.is_none() {
@@ -983,6 +1695,12 @@ impl BerlivoApp {
             }
             self.recorder = Some(recorder);
         }
+        // What other audio does while dictating (duck/mute/pause).
+        self.audio_restore = crate::windows_audio::apply_audio_behavior(
+            self.settings.audio.recording_audio_behavior,
+            self.settings.audio.recording_duck_volume,
+        );
+        self.push_mic_muted_for_dictation();
         self.rec_started = Some(Instant::now());
         self.rec_meta = Some(RecordingMeta {
             raw_mode: raw,
@@ -1025,19 +1743,24 @@ impl BerlivoApp {
             return Err("recording metadata missing".into());
         };
         let started = self.rec_started.take();
-        let audio = if let Some(audio) = self.dev_audio.take() {
-            audio
-        } else if let Some(recorder) = self.recorder.take() {
-            recorder.stop()
+        let tail_ms = if cancel {
+            0
         } else {
-            return Err("recorder missing".into());
+            self.settings.audio.release_tail_ms
         };
+        let audio = self
+            .take_recorded_audio(tail_ms)
+            .ok_or_else(|| "recorder missing".to_string())?;
+        self.end_audio_behavior();
         let duration_ms = audio.duration_ms();
+        self.last_recording_elapsed = Duration::from_millis(duration_ms);
         hotkeys::set_recording_active(false);
         self.live_inflight = false;
         self.live_words.clear();
         self.rec_started = None;
-        if cancel {
+        let keep_cancelled =
+            cancel && self.settings.labs.keep_cancelled_words && duration_ms >= 120;
+        if cancel && !keep_cancelled {
             self.state = EngineState::Idle;
             platform::play_tone(
                 platform::Tone::Cancel,
@@ -1052,7 +1775,7 @@ impl BerlivoApp {
             }
             return Ok(());
         }
-        if duration_ms < 120 {
+        if !keep_cancelled && duration_ms < 120 {
             self.state = EngineState::Idle;
             platform::play_tone(
                 platform::Tone::Error,
@@ -1143,9 +1866,12 @@ impl BerlivoApp {
             provider_vocabulary: provider_vocab,
             quota_path: self.paths.quota_file.clone(),
             settings,
+            cancelled: keep_cancelled,
         };
         self.state = EngineState::Transcribing;
-        self.busy_label = if self.settings.routing.smart_code_switch
+        self.busy_label = if keep_cancelled {
+            "Cancelled recording · transcribing…".into()
+        } else if self.settings.routing.smart_code_switch
             && self.effective_language().eq_ignore_ascii_case("auto")
             && selection.provider == ProviderId::Groq
         {
@@ -1159,12 +1885,23 @@ impl BerlivoApp {
             .spawn(move || engine::run_dictation(job, tx))
             .map_err(|e| format!("spawning transcription worker: {e}"))?;
         platform::play_tone(
-            platform::Tone::Stop,
+            if keep_cancelled {
+                platform::Tone::Cancel
+            } else {
+                platform::Tone::Stop
+            },
             &self.settings.audio.sound_theme,
             self.settings.audio.sound_effect_volume,
         );
         let _ = (started, auto);
-        self.log_event("dictation", "recording stopped; transcribing");
+        self.log_event(
+            "dictation",
+            if keep_cancelled {
+                "cancelled recording kept; transcribing"
+            } else {
+                "recording stopped; transcribing"
+            },
+        );
         Ok(())
     }
 
@@ -1206,7 +1943,9 @@ impl BerlivoApp {
             }
             return;
         }
-        // History entry (+ kept recording).
+        // History entry (+ kept recording). Cancelled recordings kept through
+        // Labs › Keep cancelled words are stored with kind "cancelled" and are
+        // never pasted.
         let keep_recording = self.settings.labs.keep_recordings;
         let entry = HistoryEntry {
             id: 0,
@@ -1214,7 +1953,11 @@ impl BerlivoApp {
             application: done.application.clone(),
             browser_host: done.browser_host.clone(),
             mode: done.mode_name.clone(),
-            kind: "dictation".into(),
+            kind: if done.cancelled {
+                "cancelled".into()
+            } else {
+                "dictation".into()
+            },
             final_text: done.final_text.clone(),
             raw_text: Some(done.raw_text.clone()),
             recording: None,
@@ -1247,6 +1990,34 @@ impl BerlivoApp {
         );
         let _ = self.history.save(self.settings.history.retention);
         self.ui.selected_history = Some(id);
+        self.usage_rollup.record(
+            done.started_at_ms,
+            done.final_text.split_whitespace().count(),
+            done.duration_ms,
+        );
+        let _ = self
+            .usage_rollup
+            .save(&self.paths.local_dir.join("usage.json"));
+        if done.cancelled {
+            self.last_error = None;
+            self.log_event(
+                "dictation",
+                &format!(
+                    "kept cancelled words ({} chars)",
+                    done.final_text.chars().count()
+                ),
+            );
+            if let Some(reply) = reply.take() {
+                let _ = reply.send(Ok(json!({
+                    "ok": true,
+                    "cancelled": true,
+                    "status": "cancelled",
+                    "history_id": id,
+                    "text": done.final_text,
+                })));
+            }
+            return;
+        }
 
         let mut pasted = false;
         if done.scratchpad {
@@ -1466,17 +2237,66 @@ impl BerlivoApp {
     // Meetings
 
     pub fn start_meeting_recording(&mut self) -> Result<(), String> {
-        if self.meeting_recorder.is_some() || self.meeting_transcribing.is_some() {
+        if self.meeting_recorder.is_some()
+            || self.meeting_system.is_some()
+            || self.meeting_transcribing.is_some()
+        {
             return Err("a meeting is already recording or transcribing".into());
         }
         if !self.settings.meetings.enabled {
             return Err("Meetings is turned off in Settings".into());
         }
-        let recorder = MicRecorder::start(
-            self.settings.audio.microphone.as_deref(),
-            self.settings.audio.avoid_bluetooth_microphone,
-        )
-        .map_err(|e| format!("microphone: {e}"))?;
+        // Audio source choice: microphone only, system loopback only, or both.
+        let choice = self
+            .settings
+            .labs
+            .meeting_audio_source_choice
+            .trim()
+            .to_ascii_lowercase();
+        let choice = match choice.as_str() {
+            "microphone" | "mic" => "microphone",
+            "system" | "loopback" => "system",
+            _ => "all",
+        };
+        let mut recorder = None;
+        let mut system = None;
+        let source = match choice {
+            "system" => {
+                let capture = crate::windows_audio::LoopbackCapture::start(None)
+                    .map_err(|e| format!("system audio: {e}"))?;
+                system = Some(capture);
+                "system"
+            }
+            "microphone" => {
+                let mic = MicRecorder::start(
+                    self.settings.audio.microphone.as_deref(),
+                    self.settings.audio.avoid_bluetooth_microphone,
+                )
+                .map_err(|e| format!("microphone: {e}"))?;
+                recorder = Some(mic);
+                "microphone"
+            }
+            _ => {
+                let mic = MicRecorder::start(
+                    self.settings.audio.microphone.as_deref(),
+                    self.settings.audio.avoid_bluetooth_microphone,
+                )
+                .map_err(|e| format!("microphone: {e}"))?;
+                recorder = Some(mic);
+                match crate::windows_audio::LoopbackCapture::start(None) {
+                    Ok(capture) => system = Some(capture),
+                    Err(error) => self.log_event(
+                        "meeting",
+                        &format!("system audio unavailable; microphone only: {error}"),
+                    ),
+                }
+                if system.is_some() {
+                    "microphone+system"
+                } else {
+                    "microphone"
+                }
+            }
+        };
         let dir = self.settings.meetings_dir(&self.paths);
         if let Err(error) = std::fs::create_dir_all(&dir) {
             return Err(format!("creating meetings folder: {error}"));
@@ -1489,23 +2309,45 @@ impl BerlivoApp {
         };
         let meeting = self
             .meetings
-            .create(&language, "microphone")
+            .create(&language, source)
             .map_err(|e| e.to_string())?;
         self.ui.meeting_selected = Some(meeting.id.clone());
         self.active_meeting = Some(meeting);
-        self.meeting_recorder = Some(recorder);
+        self.meeting_recorder = recorder;
+        self.meeting_system = system;
         self.meeting_started = Some(Instant::now());
-        self.log_event("meeting", "recording started");
+        self.meeting_live_text.clear();
+        self.meeting_live_chunks.clear();
+        self.meeting_live_sent_ms = 0;
+        self.meeting_live_inflight = false;
+        self.meeting_live_last = Instant::now() - Duration::from_secs(10);
+        self.log_event("meeting", &format!("recording started ({source})"));
         Ok(())
     }
 
     pub fn stop_meeting_recording(&mut self) -> Result<(), String> {
-        let Some(recorder) = self.meeting_recorder.take() else {
+        let recorder = self.meeting_recorder.take();
+        let system = self.meeting_system.take();
+        if recorder.is_none() && system.is_none() {
             return Err("no meeting is recording".into());
+        }
+        let system_audio = system.map(|capture| capture.stop());
+        let (audio, system_track) = match recorder {
+            Some(recorder) => (recorder.end_recording(), system_audio),
+            None => (
+                system_audio.unwrap_or(RecordedAudio {
+                    samples: Vec::new(),
+                    sample_rate: 16_000,
+                    channels: 1,
+                }),
+                None,
+            ),
         };
-        let audio = recorder.stop();
-        let duration_ms = audio.duration_ms();
+        let duration_ms = audio
+            .duration_ms()
+            .max(system_track.as_ref().map(|s| s.duration_ms()).unwrap_or(0));
         self.meeting_started = None;
+        self.meeting_live_inflight = false;
         let Some(mut meeting) = self.active_meeting.take() else {
             return Err("active meeting missing".into());
         };
@@ -1514,12 +2356,12 @@ impl BerlivoApp {
             meeting.error = Some("recording was too short".into());
             meeting.ended_at_ms = Some(now_ms());
             let _ = self.meetings.upsert(meeting);
+            self.meeting_live_text.clear();
             return Err("meeting recording was too short".into());
         }
         meeting.ended_at_ms = Some(now_ms());
         meeting.duration_ms = duration_ms;
         meeting.status = MeetingStatus::Transcribing;
-        meeting.source = "microphone".into();
         let _ = self.meetings.upsert(meeting.clone());
         self.meeting_transcribing = Some(meeting.id.clone());
         let mut settings = self.settings.clone();
@@ -1546,7 +2388,15 @@ impl BerlivoApp {
         };
         std::thread::spawn(move || {
             engine::run_meeting(
-                id, audio, settings, secrets, language, vocabulary, quota, tx,
+                id,
+                audio,
+                system_track,
+                settings,
+                secrets,
+                language,
+                vocabulary,
+                quota,
+                tx,
             );
         });
         self.log_event(
@@ -1558,7 +2408,11 @@ impl BerlivoApp {
 
     pub fn cancel_meeting_recording(&mut self) {
         self.meeting_recorder = None;
+        self.meeting_system = None;
         self.meeting_started = None;
+        self.meeting_live_inflight = false;
+        self.meeting_live_text.clear();
+        self.meeting_live_chunks.clear();
         if let Some(meeting) = self.active_meeting.take() {
             let _ = self.meetings.delete(&meeting.id);
         }
@@ -1567,6 +2421,9 @@ impl BerlivoApp {
 
     fn handle_meeting_finished(&mut self, finished: MeetingFinished) {
         self.meeting_transcribing = None;
+        self.meeting_live_inflight = false;
+        self.meeting_live_text.clear();
+        self.meeting_live_chunks.clear();
         let dir = self.settings.meetings_dir(&self.paths);
         // Make sure we see the latest on-disk state.
         let mut store = MeetingStore::load(&dir);
@@ -1602,6 +2459,18 @@ impl BerlivoApp {
             let _ = store.upsert(meeting);
             self.meetings = store;
             return;
+        }
+        // Merged You/Them turns from the microphone + system-audio tracks.
+        if !finished.segments.is_empty() {
+            meeting.segments = finished.segments.clone();
+        }
+        if let Some(system_wav) = &finished.system_wav {
+            let folder = berlivo_core::meetings::meeting_dir(&store.dir, &meeting.id);
+            if std::fs::create_dir_all(&folder).is_ok()
+                && std::fs::write(folder.join("system.wav"), system_wav).is_ok()
+            {
+                meeting.system_file = Some("system.wav".into());
+            }
         }
         if let Some(notes) = &finished.notes {
             if let Some(title) = &notes.title {
@@ -1796,10 +2665,25 @@ impl BerlivoApp {
             .map(PathBuf::from)
             .unwrap_or_else(|| self.paths.captures_dir.join("screenshots"));
         let copy = self.settings.capture.copy_to_clipboard;
+        let timer = self.settings.capture.timer_seconds.min(10);
+        let copy_only = self.settings.capture.copy_only;
         let tx = self.worker_tx.clone();
-        self.ui.capture_msg = Some("Capturing screen…".into());
+        self.ui.capture_msg = Some(if timer > 0 {
+            format!("Capturing in {timer}s…")
+        } else {
+            "Capturing screen…".into()
+        });
         std::thread::spawn(move || {
-            let result = platform::take_screenshot(&folder, copy).map_err(|e| e.to_string());
+            if timer > 0 {
+                std::thread::sleep(Duration::from_secs(timer));
+            }
+            let result = if copy_only {
+                platform::copy_screen_to_clipboard()
+                    .map(|_| PathBuf::new())
+                    .map_err(|e| e.to_string())
+            } else {
+                platform::take_screenshot(&folder, copy).map_err(|e| e.to_string())
+            };
             let _ = tx.send(WorkerEvent::CaptureDone(result));
         });
     }
@@ -2004,6 +2888,16 @@ impl BerlivoApp {
             transformations: mode.transformations.clone(),
             neutral_voice: mode.neutral_voice,
             prompt_rewrite: mode.prompt_rewrite,
+            speech_model: mode
+                .speech
+                .as_ref()
+                .map(|s| s.model.clone())
+                .unwrap_or_default(),
+            speech_language: mode
+                .speech
+                .as_ref()
+                .map(|s| s.language.clone())
+                .unwrap_or_default(),
             test_input: self.ui.mode_editor.test_input.clone(),
             test_output: self.ui.mode_editor.test_output.clone(),
             dirty: false,
@@ -2067,6 +2961,19 @@ impl BerlivoApp {
         mode.transformations = editor.transformations.clone();
         mode.neutral_voice = editor.neutral_voice;
         mode.prompt_rewrite = editor.prompt_rewrite;
+        mode.speech =
+            if editor.speech_model.trim().is_empty() && editor.speech_language.trim().is_empty() {
+                None
+            } else {
+                Some(berlivo_core::settings::ModelSwitchOther {
+                    model: editor.speech_model.trim().to_owned(),
+                    language: if editor.speech_language.trim().is_empty() {
+                        "auto".into()
+                    } else {
+                        editor.speech_language.trim().to_owned()
+                    },
+                })
+            };
         self.save_settings();
         self.ui.mode_editor.dirty = false;
         self.toast("Mode saved.");
@@ -2506,6 +3413,249 @@ impl BerlivoApp {
                     ),
                 );
             }
+            ("GET", "/dictations") | ("GET", "/transcriptions") | ("GET", "/history") => {
+                let limit = _query
+                    .and_then(|q| {
+                        q.split('&')
+                            .find_map(|pair| pair.strip_prefix("limit="))
+                            .and_then(|v| v.parse::<usize>().ok())
+                    })
+                    .unwrap_or(50)
+                    .min(500);
+                let entries: Vec<Value> = self
+                    .history
+                    .entries
+                    .iter()
+                    .take(limit)
+                    .map(|e| {
+                        json!({
+                            "id": e.id,
+                            "timestamp_ms": e.timestamp_ms,
+                            "application": e.application,
+                            "browser_host": e.browser_host,
+                            "mode": e.mode,
+                            "kind": e.kind,
+                            "final_text": e.final_text,
+                            "raw_text": e.raw_text,
+                            "provider": e.provider,
+                            "model": e.model,
+                            "language": e.language,
+                            "duration_ms": e.duration_ms,
+                            "latency_ms": e.latency_ms,
+                            "has_recording": e.recording.is_some(),
+                        })
+                    })
+                    .collect();
+                send(
+                    reply,
+                    Ok(
+                        json!({"ok": true, "version": 1, "count": entries.len(), "dictations": entries.clone(), "transcriptions": entries}),
+                    ),
+                );
+            }
+            ("GET", "/models") => {
+                let selection = self.effective_model();
+                let models: Vec<Value> = speech_catalog()
+                    .into_iter()
+                    .map(|m| {
+                        let key = format!("{}/{}", m.provider.as_str(), m.id);
+                        json!({
+                            "key": key,
+                            "provider": m.provider,
+                            "id": m.id,
+                            "name": m.name,
+                            "description": m.description,
+                            "speed": m.speed_label,
+                            "quality": m.quality_label,
+                            "supports_timestamps": m.supports_timestamps,
+                            "supports_diarization": m.supports_diarization,
+                            "supports_vocabulary": m.supports_vocabulary,
+                            "selected": key == selection.key(),
+                        })
+                    })
+                    .collect();
+                send(
+                    reply,
+                    Ok(json!({
+                        "ok": true,
+                        "resolved": false,
+                        "selected": selection.key(),
+                        "language": self.effective_language(),
+                        "speech": models,
+                        "text": [
+                            {"key": format!("gemini/{}", berlivo_core::llm::DEFAULT_GEMINI_LLM), "role": "rewrite/cleanup"},
+                            {"key": format!("groq/{}", berlivo_core::llm::DEFAULT_GROQ_LLM), "role": "fallback"},
+                        ],
+                    })),
+                );
+            }
+            ("GET", "/streams") | ("GET", "/events") => {
+                let kind_filter = _query.and_then(|q| {
+                    q.split('&')
+                        .find_map(|pair| pair.strip_prefix("type="))
+                        .map(str::to_owned)
+                });
+                let events: Vec<Value> = self
+                    .recent_events
+                    .iter()
+                    .rev()
+                    .filter(|(_, kind, _)| kind_filter.as_deref().is_none_or(|k| k == kind))
+                    .take(100)
+                    .map(|(ts, kind, message)| json!({"ts": ts, "type": kind, "message": message}))
+                    .collect();
+                send(
+                    reply,
+                    Ok(json!({
+                        "ok": true,
+                        "stream": "berlivo-events",
+                        "version": 1,
+                        "snapshot": true,
+                        "state": self.state_label(),
+                        "events": events,
+                    })),
+                );
+            }
+            ("POST", "/control") => {
+                let action = body
+                    .get("action")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                let params = body.get("params").cloned().unwrap_or_else(|| body.clone());
+                let as_bool = |key: &str| params.get(key).and_then(Value::as_bool).unwrap_or(false);
+                let as_str = |key: &str| params.get(key).and_then(Value::as_str).map(str::to_owned);
+                let result: Result<Value, String> = match action.as_str() {
+                    "status" | "get_status" => Ok(self.status_json()),
+                    "dictation.start" | "dictation_start" | "start" => self
+                        .start_recording(
+                            as_bool("raw"),
+                            true,
+                            false,
+                            None,
+                            as_str("language"),
+                            as_str("model"),
+                            None,
+                            HotkeyAction::Main,
+                        )
+                        .map(|_| json!({"ok": true, "state": self.state_label()})),
+                    "dictation.stop" | "dictation_stop" | "stop" => {
+                        if self.state == EngineState::Recording {
+                            self.stop_recording(false, false)
+                                .map(|_| json!({"ok": true, "state": self.state_label()}))
+                        } else {
+                            Ok(json!({"ok": true, "state": self.state_label()}))
+                        }
+                    }
+                    "dictation.cancel" | "cancel" => {
+                        if self.state == EngineState::Recording {
+                            self.stop_recording(true, false)
+                                .map(|_| json!({"ok": true, "cancelled": true}))
+                        } else {
+                            Ok(json!({"ok": true, "cancelled": false}))
+                        }
+                    }
+                    "dictation.toggle" | "toggle" => {
+                        if self.state == EngineState::Recording {
+                            self.stop_recording(false, false)
+                                .map(|_| json!({"ok": true, "state": self.state_label()}))
+                        } else {
+                            self.start_recording(
+                                as_bool("raw"),
+                                true,
+                                false,
+                                None,
+                                as_str("language"),
+                                as_str("model"),
+                                None,
+                                HotkeyAction::Main,
+                            )
+                            .map(|_| json!({"ok": true, "state": self.state_label()}))
+                        }
+                    }
+                    "paste_last" | "paste-last" => self.paste_last().map(|_| json!({"ok": true})),
+                    "meeting.record" | "meeting_record" => self
+                        .start_meeting_recording()
+                        .map(|_| json!({"ok": true, "status": "recording"})),
+                    "meeting.stop" | "meeting_stop" => self
+                        .stop_meeting_recording()
+                        .map(|_| json!({"ok": true, "status": "stopping"})),
+                    "meeting.cancel" => {
+                        self.cancel_meeting_recording();
+                        Ok(json!({"ok": true}))
+                    }
+                    "window.show" | "show_window" => {
+                        self.show_window(ctx);
+                        Ok(json!({"ok": true}))
+                    }
+                    "window.hide" | "hide_window" => {
+                        self.hide_window(ctx);
+                        Ok(json!({"ok": true}))
+                    }
+                    "pane" | "open_pane" => {
+                        let pane = match as_str("pane").unwrap_or_default().to_ascii_lowercase().as_str() {
+                            "history" => Some(Pane::History),
+                            "vocabulary" => Some(Pane::Vocabulary),
+                            "modes" => Some(Pane::Modes),
+                            "meetings" => Some(Pane::Meetings),
+                            "capture" => Some(Pane::Capture),
+                            "models" => Some(Pane::Models),
+                            "labs" => Some(Pane::Labs),
+                            "settings" => Some(Pane::Settings),
+                            "about" => Some(Pane::About),
+                            "dictate" => Some(Pane::Dictate),
+                            _ => None,
+                        };
+                        match pane {
+                            Some(pane) => {
+                                self.ui.pane = pane;
+                                self.show_window(ctx);
+                                Ok(json!({"ok": true, "pane": format!("{pane:?}").to_lowercase()}))
+                            }
+                            None => Err("unknown pane (use dictate, history, vocabulary, modes, meetings, capture, models, labs, settings, about)".into()),
+                        }
+                    }
+                    "settings.reload" | "reload" => {
+                        self.reload_settings();
+                        Ok(json!({"ok": true}))
+                    }
+                    "history.clear" => {
+                        let count = self.history.entries.len() as u64;
+                        self.history.clear();
+                        let _ = self.history.save(self.settings.history.retention);
+                        self.last_result = None;
+                        self.ui.selected_history = None;
+                        Ok(json!({"ok": true, "cleared": count}))
+                    }
+                    "onboarding.replay" => {
+                        self.ui.onboarding_step = Some(0);
+                        self.show_window(ctx);
+                        Ok(json!({"ok": true}))
+                    }
+                    "keyboard.layout" => Ok(json!({
+                        "ok": true,
+                        "layout": platform::foreground_keyboard_layout(),
+                    })),
+                    "keyboard.switch" => {
+                        let layout = as_str("layout").unwrap_or_default();
+                        if layout.trim().is_empty() {
+                            Err("keyboard.switch needs params.layout, e.g. \"0x0409\"".into())
+                        } else if platform::switch_foreground_keyboard_layout(&layout) {
+                            Ok(json!({"ok": true, "layout": layout}))
+                        } else {
+                            Err("could not switch the foreground window's keyboard layout".into())
+                        }
+                    }
+                    "quit" => {
+                        self.quitting = true;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        Ok(json!({"ok": true}))
+                    }
+                    other => Err(format!(
+                        "unknown control action: {other} (try status, dictation.start/stop/toggle/cancel, paste_last, meeting.record/stop/cancel, window.show/hide, pane, settings.reload, history.clear, onboarding.replay, quit)"
+                    )),
+                };
+                send(reply, result);
+            }
             _ => send(reply, Err(format!("unknown endpoint: {method} {path}"))),
         }
     }
@@ -2589,26 +3739,46 @@ impl BerlivoApp {
 
     /// Called every frame after rendering for timers and background ticks.
     fn post_frame(&mut self, ctx: &egui::Context) {
+        let gain = 0.35 + self.settings.audio.sensitivity.clamp(0.0, 1.0) * 1.9;
         if self.state == EngineState::Recording {
-            self.level = self.recorder.as_ref().map(|r| r.level()).unwrap_or(0.0);
+            self.level = self
+                .recorder
+                .as_ref()
+                .map(|r| (r.level() * gain).clamp(0.0, 1.0))
+                .unwrap_or(0.0);
         } else {
             self.level = 0.0;
         }
         self.meeting_level = self
             .meeting_recorder
             .as_ref()
-            .map(|r| r.level())
+            .map(|r| (r.level() * gain).clamp(0.0, 1.0))
+            .or_else(|| {
+                self.meeting_system
+                    .as_ref()
+                    .map(|s| (s.level() * gain).clamp(0.0, 1.0))
+            })
             .unwrap_or(0.0);
+        // Drop an idle kept-open microphone after keep_microphone_open_seconds.
+        if let (Some(since), Some(_)) = (self.idle_mic_since, self.idle_mic.as_ref()) {
+            let keep = self.settings.audio.keep_microphone_open_seconds.max(1);
+            if since.elapsed() > Duration::from_secs(keep) {
+                if let Some(mic) = self.idle_mic.take() {
+                    mic.close();
+                }
+                self.idle_mic_since = None;
+            }
+        }
+        self.tick_meeting_live();
+        self.tick_call_detection();
         if let Some((_, at)) = &self.ui.toast {
             if at.elapsed() > Duration::from_secs(4) {
                 self.ui.toast = None;
             }
         }
-        if self.ui.history_rewrite.is_some() && self.ui.selected_history.is_some() {
-            // keep until selection changes
-        }
         let repaint = if self.state != EngineState::Idle
             || self.meeting_recorder.is_some()
+            || self.meeting_system.is_some()
             || self.meeting_transcribing.is_some()
             || self.ui.update.checking
             || self.ui.update.downloading
@@ -2622,10 +3792,13 @@ impl BerlivoApp {
         ctx.request_repaint_after(repaint);
     }
 
-    /// Floating always-on-top dictation HUD rendered in its own transparent,
-    /// click-through immediate viewport while recording or transcribing.
+    /// Floating always-on-top tape-deck HUD rendered in its own transparent
+    /// immediate viewport while recording, transcribing or recording a meeting.
     fn render_hud(&mut self, ctx: &egui::Context) {
-        let visible = self.state != EngineState::Idle || self.meeting_recorder.is_some();
+        let recording = self.state == EngineState::Recording;
+        let transcribing = self.state == EngineState::Transcribing;
+        let meeting_only = self.meeting_recorder.is_some() && self.state == EngineState::Idle;
+        let visible = recording || transcribing || meeting_only;
         if !visible
             || matches!(
                 self.settings.general.indicator_position,
@@ -2634,31 +3807,6 @@ impl BerlivoApp {
         {
             return;
         }
-        let classic = self.settings.labs.classic_indicator;
-        let recording = self.state == EngineState::Recording;
-        let transcribing = self.state == EngineState::Transcribing;
-        let meeting_only = self.meeting_recorder.is_some() && self.state == EngineState::Idle;
-        let width = if classic { 250.0 } else { 380.0 };
-        let height = 44.0;
-        let mut builder = egui::ViewportBuilder::default()
-            .with_title("Berlivo HUD")
-            .with_decorations(false)
-            .with_transparent(true)
-            .with_always_on_top()
-            .with_taskbar(false)
-            .with_mouse_passthrough(true)
-            .with_active(false)
-            .with_inner_size([width, height]);
-        if let Some((left, top, work_w, work_h)) = self.hud_geometry {
-            let x = left + ((work_w - width) * 0.5).max(0.0);
-            let y = match self.settings.general.indicator_position {
-                berlivo_core::settings::IndicatorPosition::Bottom => top + work_h - height - 34.0,
-                _ => top + 14.0,
-            };
-            builder = builder.with_position([x, y]);
-        }
-        // Snapshot values used inside the viewport closure.
-        let level = self.level;
         let elapsed = if recording {
             self.rec_started.map(|t| t.elapsed()).unwrap_or_default()
         } else if meeting_only {
@@ -2666,197 +3814,48 @@ impl BerlivoApp {
                 .map(|t| t.elapsed())
                 .unwrap_or_default()
         } else {
-            Duration::ZERO
+            self.last_recording_elapsed
         };
-        let live_tail: String = {
-            let chars: Vec<char> = self.live_words.chars().collect();
-            chars[chars.len().saturating_sub(46)..].iter().collect()
+        let live_tail = if meeting_only {
+            self.meeting_live_text.clone()
+        } else {
+            self.live_words.clone()
         };
-        let busy = self.busy_label.clone();
-        let locked = self.rec_meta.as_ref().is_some_and(|m| m.locked);
-        let theme_rise_fall = self.settings.audio.sound_theme == "rise_and_fall";
-        let _ = theme_rise_fall;
-        ctx.show_viewport_immediate(
-            egui::ViewportId::from_hash_of("berlivo-hud"),
-            builder,
-            move |ctx, class| {
-                if class == egui::ViewportClass::Embedded {
-                    return;
-                }
-                let accent = egui::Color32::from_rgb(255, 122, 69);
-                let danger = egui::Color32::from_rgb(255, 92, 110);
-                let info = egui::Color32::from_rgb(142, 178, 255);
-                let text = egui::Color32::from_rgb(244, 240, 233);
-                let muted = egui::Color32::from_rgb(160, 167, 182);
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::new().fill(egui::Color32::TRANSPARENT))
-                    .show(ctx, |ui| {
-                        let rect = ui.max_rect();
-                        let painter = ui.painter().with_clip_rect(rect);
-                        let radius = egui::CornerRadius::same(14);
-                        if classic {
-                            if recording || meeting_only {
-                                painter.rect_filled(
-                                    rect,
-                                    radius,
-                                    egui::Color32::from_rgb(232, 72, 86),
-                                );
-                            } else {
-                                painter.rect_filled(
-                                    rect,
-                                    radius,
-                                    egui::Color32::from_rgb(90, 104, 220),
-                                );
-                            }
-                            let cy = rect.center().y;
-                            let phase = elapsed.as_secs_f32() * 7.0;
-                            for i in 0..14 {
-                                let h = 6.0
-                                    + ((i as f32 * 0.7 + phase).sin().abs()) * (10.0 * level + 6.0);
-                                let x = rect.left() + 18.0 + i as f32 * 7.0;
-                                painter.rect_filled(
-                                    egui::Rect::from_center_size(
-                                        egui::Pos2::new(x, cy),
-                                        egui::Vec2::new(3.0, h),
-                                    ),
-                                    egui::CornerRadius::same(2),
-                                    egui::Color32::from_white_alpha(if recording || meeting_only {
-                                        230
-                                    } else {
-                                        190
-                                    }),
-                                );
-                            }
-                            let timer = format!(
-                                "{:02}:{:02}",
-                                elapsed.as_secs() / 60,
-                                elapsed.as_secs() % 60
-                            );
-                            painter.text(
-                                egui::Pos2::new(rect.left() + 128.0, cy),
-                                egui::Align2::LEFT_CENTER,
-                                timer,
-                                egui::FontId::proportional(14.0),
-                                egui::Color32::WHITE,
-                            );
-                            let label_text = if meeting_only {
-                                "Meeting"
-                            } else if recording {
-                                if locked {
-                                    "Locked"
-                                } else {
-                                    "Listening"
-                                }
-                            } else {
-                                "Writing"
-                            };
-                            painter.text(
-                                egui::Pos2::new(rect.right() - 16.0, cy),
-                                egui::Align2::RIGHT_CENTER,
-                                label_text,
-                                egui::FontId::proportional(12.0),
-                                egui::Color32::from_white_alpha(220),
-                            );
-                        } else {
-                            let bg = egui::Color32::from_rgb(21, 24, 31);
-                            painter.rect_filled(rect, radius, bg);
-                            painter.rect_stroke(
-                                rect,
-                                radius,
-                                egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(56, 63, 79)),
-                                egui::StrokeKind::Inside,
-                            );
-                            let cy = rect.center().y;
-                            let dot_color = if meeting_only {
-                                danger
-                            } else if recording {
-                                accent
-                            } else if transcribing {
-                                info
-                            } else {
-                                muted
-                            };
-                            let pulse = 0.55 + 0.45 * (elapsed.as_secs_f32() * 5.0).sin().abs();
-                            painter.circle_filled(
-                                egui::Pos2::new(rect.left() + 24.0, cy),
-                                4.5,
-                                dot_color.gamma_multiply(pulse.max(0.6)),
-                            );
-                            let title = if meeting_only {
-                                "Recording meeting".to_owned()
-                            } else if recording {
-                                if locked {
-                                    "Listening · hands-free".to_owned()
-                                } else {
-                                    "Listening".to_owned()
-                                }
-                            } else {
-                                let short: String = busy.chars().take(26).collect();
-                                if short.is_empty() {
-                                    "Transcribing…".to_owned()
-                                } else {
-                                    short
-                                }
-                            };
-                            painter.text(
-                                egui::Pos2::new(rect.left() + 38.0, cy),
-                                egui::Align2::LEFT_CENTER,
-                                title,
-                                egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                                text,
-                            );
-                            // Waveform on the right while recording; spinner dots while transcribing.
-                            if recording || meeting_only {
-                                let phase = elapsed.as_secs_f32() * 7.0;
-                                for i in 0..18 {
-                                    let h = 5.0
-                                        + (((i as f32 * 0.8 + phase).sin() * 0.5 + 0.5)
-                                            * (4.0 + 16.0 * level))
-                                            .clamp(0.0, 22.0);
-                                    let x = rect.right() - 78.0 + i as f32 * 4.0;
-                                    painter.rect_filled(
-                                        egui::Rect::from_center_size(
-                                            egui::Pos2::new(x, cy),
-                                            egui::Vec2::new(2.5, h),
-                                        ),
-                                        egui::CornerRadius::same(2),
-                                        accent,
-                                    );
-                                }
-                            } else {
-                                for i in 0..3 {
-                                    let t = (elapsed.as_secs_f32() * 2.6 + i as f32 * 0.35) % 1.0;
-                                    let alpha = if transcribing {
-                                        (1.0 - (t * 2.0 - 1.0).abs()).clamp(0.25, 1.0)
-                                    } else {
-                                        0.4
-                                    };
-                                    painter.circle_filled(
-                                        egui::Pos2::new(rect.right() - 42.0 + i as f32 * 9.0, cy),
-                                        3.0,
-                                        info.gamma_multiply(alpha),
-                                    );
-                                }
-                            }
-                            if !live_tail.is_empty() && recording {
-                                let timer = format!(
-                                    "{:02}:{:02}",
-                                    elapsed.as_secs() / 60,
-                                    elapsed.as_secs() % 60
-                                );
-                                painter.text(
-                                    egui::Pos2::new(rect.right() - 86.0, cy),
-                                    egui::Align2::RIGHT_CENTER,
-                                    format!("{timer}  {live_tail}"),
-                                    egui::FontId::new(11.5, egui::FontFamily::Proportional),
-                                    muted,
-                                );
-                            }
-                        }
-                    });
+        let ppp = ctx.pixels_per_point().max(0.5);
+        let classic = self.settings.labs.classic_indicator;
+        let model = radio::HudModel {
+            recording,
+            transcribing,
+            meeting: meeting_only,
+            locked: self.rec_meta.as_ref().is_some_and(|m| m.locked),
+            raw_mode: self.rec_meta.as_ref().is_some_and(|m| m.raw_mode),
+            elapsed,
+            level: if meeting_only {
+                self.meeting_level
+            } else {
+                self.level
             },
-        );
-        ctx.request_repaint();
+            live_tail,
+            busy: self.busy_label.clone(),
+            classic,
+            position: self.settings.general.indicator_position,
+            geometry: None,
+            dark: self.dark,
+        };
+        radio::render_hud(ctx, &self.radio, model, &self.cmd_tx);
+        // Pin the HUD in physical pixels over the primary work area top/bottom.
+        if let Some((left, top, work_w, work_h)) = self.hud_geometry {
+            let hud_w = if classic { 300.0 } else { 460.0 } * ppp;
+            let hud_h = if classic { 44.0 } else { 92.0 } * ppp;
+            let x = left + ((work_w - hud_w) * 0.5).max(0.0);
+            let y = match self.settings.general.indicator_position {
+                berlivo_core::settings::IndicatorPosition::Bottom => {
+                    top + work_h - hud_h - 34.0 * ppp
+                }
+                _ => top + 14.0 * ppp,
+            };
+            platform::move_window_by_title("Berlivo HUD", x.round() as i32, y.round() as i32);
+        }
     }
 
     fn handle_key_capture(&mut self, ctx: &egui::Context) {
@@ -2906,6 +3905,23 @@ fn settings_path_from_quota(quota_path: &std::path::Path) -> PathBuf {
     quota_path.with_file_name("models-cache.json")
 }
 
+/// Normalize Windows keyboard layout ids ("0x409", "00000409", "{0409}") to
+/// a 4-digit uppercase hex string so mappings match regardless of input form.
+fn normalize_layout_id(raw: &str) -> String {
+    let cleaned: String = raw
+        .trim()
+        .trim_matches(|c| c == '{' || c == '}')
+        .trim_start_matches("0x")
+        .trim_start_matches("0X")
+        .chars()
+        .filter(|c| c.is_ascii_hexdigit())
+        .collect();
+    match u32::from_str_radix(&cleaned, 16) {
+        Ok(value) => format!("{:04X}", value & 0xFFFF),
+        Err(_) => cleaned.to_ascii_uppercase(),
+    }
+}
+
 impl eframe::App for BerlivoApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.handle_key_capture(ctx);
@@ -2921,5 +3937,19 @@ impl eframe::App for BerlivoApp {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         let _ = std::fs::remove_file(&self.paths.local_api_file);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_layout_id;
+
+    #[test]
+    fn normalizes_windows_keyboard_layout_ids() {
+        assert_eq!(normalize_layout_id("0x0409"), "0409");
+        assert_eq!(normalize_layout_id("0x409"), "0409");
+        assert_eq!(normalize_layout_id("{00000409}"), "0409");
+        assert_eq!(normalize_layout_id("00000411"), "0411");
+        assert_eq!(normalize_layout_id("zz"), "");
     }
 }

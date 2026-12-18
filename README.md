@@ -10,9 +10,14 @@ multi-provider cloud harness: **Groq Whisper large-v3-turbo** and **Google
 Gemini Transcribe 1** (plus `gemini-3.5-transcribe`), with configurable routing
 and fallback.
 
-Berlivo has its own visual identity: a native egui desktop app in warm charcoal
-and ember, with vector icons, a floating glass HUD, tray menu, CLI, local API,
-MCP server for meetings, silent per-user installer and no-UAC self-updates.
+Berlivo's interface is a hand-built **"Got Wood?" wood kit**: a warm honey
+wood-plank surface (remade procedurally in code, design copy in
+`docs/design/wood-bg.svg`), raised pale-wood controls glued onto the surface
+with bevels, lips and soft shadows, and Rockwell Bold lettering burnt into the
+wood. The floating tape-deck HUD uses the same light-wood kit (a dark-oak theme
+with the same embossed craft is available in Settings). Also included: custom
+vector icons, tray menu, CLI, local API, MCP server for meetings, silent
+per-user installer and no-UAC self-updates.
 
 - Living parity checklist vs Hex: [`docs/parity-checklist.md`](docs/parity-checklist.md)
 - Hex feature inventory studied from Hex 3.9.0: [`docs/hex-feature-inventory.md`](docs/hex-feature-inventory.md)
@@ -96,29 +101,36 @@ At least one key is required. For the mixed-language route, configure both.
   Cancel in any mode).
 - If Berlivo's own window is focused, dictated text lands in the **Scratchpad**
   on the Dictate page.
-- A floating HUD (dot mode or classic bar) appears at the top centre of the
-  screen while recording/transcribing.
-- **Screenshot:** F9 (full screen PNG).
+- A **clickable floating wood tape-deck HUD** (460×92, or the classic 300×44
+  slim bar) appears at the top/bottom centre while recording, transcribing or
+  recording a meeting: VU meter, REC/FREE/PROC/MEET state, burnt 7-seg counter,
+  waveform, live transcript tail, raised STOP / CANCEL keys, hands-free slide
+  switch and RAW checkbox. Clicking it restores your app's focus before paste;
+  Esc cancels and Enter/Space stops while it has focus.
+- **Screenshot:** F9 (full screen PNG; Capture adds a countdown, copy-only mode
+  and a recent-captures history).
 
 ## Feature tour
 
 | Pane | What it does |
 | --- | --- |
-| **Dictate** | Hero stage with live waveform/timer, route preview (primary + fallback), language, smart code-switching, raw toggle, last transcript (Final/Raw, copy/paste), scratchpad, recent dictations, stats strip. |
-| **History** | Search/rank history, split list + detail, final vs raw, copy/paste, copy kept audio as a file, rewrite with current mode (Labs), stats panel with heatmap (Labs), two-step clear. |
+| **Dictate** | Carved VU/knob/REC deck with burnt 7-seg counter, route preview (primary + fallback), language, smart code-switching, raw toggle, last transcript (Final/Raw, copy/paste), scratchpad, recent dictations, stats strip, call-detected banner. |
+| **History** | Search/rank history, split list + detail, final vs raw, copy/paste, playback of kept audio, re-transcribe with current model, "Fix output…" learned corrections, copy kept audio as a file, rewrite with current mode, stats with rollup outliving retention, kept cancelled words, two-step clear. |
 | **Vocabulary** | Terms + "sounds like" spellings, boost levels, CSV import/export (Labs), sent to Gemini `custom_vocabulary` and Groq prompt, local post-replacement. |
-| **Modes** | Global + app/site-scoped modes, `heard => wanted` corrections, built-in transformations, AI rewrite (prompt/model/cutoff/neutral/prompt style), instant "Try it" preview. |
-| **Meetings** | Mic recording, Gemini transcription + diarization, notes/title/chapters, tags, search, Markdown / notes file export, SRT/VTT, retention, re-transcribe + restore. |
-| **Capture** | Full-screen still screenshots via GDI, F9 shortcut, folder, copy to clipboard. |
-| **Models & APIs** | Groq/Gemini cards (encrypted keys, enabled toggles, base URLs, models, live model lists), speech model picker, routing/fallback chain, cleanup/rewrite text models, quota panel with refresh. |
-| **Labs** | All 103 Hex Labs entries (71 Windows + 32 platform-only) with live toggles where supported and honest Done / Cloud / Partial / Todo / N/A badges. |
-| **Settings** | Flat grouped settings: shortcuts + recorder, audio, output/cleanup, history, startup/theme, updates, local API. |
-| **About** | Update check + one-click install & restart, parity summary, credits, data paths, shortcut reference, logs folder, onboarding replay. |
+| **Modes** | Global + app/site-scoped modes, `heard => wanted` corrections, built-in + custom `js:`/`ts:`/`cmd:` transformations, per-mode speech model/language, AI rewrite (prompt/model/cutoff/neutral/prompt style), instant "Try it" preview. |
+| **Meetings** | Microphone + WASAPI system-audio loopback (You/Them tracks), live transcription line, Gemini diarization, notes/title/chapters, tags, search, audio import, call detection policies + auto-stop, radar term toasts, mic muting while dictating, Markdown / notes file export, SRT/VTT, retention, re-transcribe + restore. |
+| **Capture** | Full-screen still screenshots via GDI, F9 shortcut, countdown, copy-only mode, folder, clipboard, recent-captures history (area/window picker and video remain roadmap). |
+| **Models & APIs** | Groq/Gemini cards (encrypted keys, enabled toggles, base URLs, models, live model lists), speech model picker with filter/sort (Labs), routing/fallback chain, cleanup/rewrite text models, quota panel with refresh. |
+| **Labs** | 104 labs entries (Hex Windows + platform-only + custom transforms) with live toggles, inline options including keyboard-layout model mappings, and honest Done / Cloud / Partial / Todo / N/A badges. |
+| **Settings** | Flat grouped settings: shortcuts + recorder, audio (duck/mute/pause, sensitivity, release tail, 8 synthesized sound sets), output/cleanup (Chinese script, smart spacing), history, startup/theme, updates, local API, Ctrl+K search palette. |
+| **About** | Update check + one-click install & restart, What's new, Activity log, parity summary, credits, data paths, shortcut reference, logs folder, onboarding replay. |
 
-Other features: tray menu (Show, Start/stop dictation, Paste last, Quit),
-close-to-tray, onboarding overlay, light/dark/system theme, launch at login,
-single-instance handling, drop-to-transcribe lab not yet, and a 4-step key/CTA
-first-run.
+Other features: warm light "Got Wood?" theme primary with an opt-in dark oak
+theme, tray menu (Show, Start/stop dictation, Paste last, Quit), close-to-tray,
+onboarding overlay, launch at login, single-instance handling, warm microphone
+pre-roll (320 ms) and release tail, double-tap-only mode, shared-shortcut
+pass-through, keyboard-layout and per-app model switching, keep cancelled
+words, and a 4-step key/CTA first-run.
 
 ## CLI
 

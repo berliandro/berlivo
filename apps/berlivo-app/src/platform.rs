@@ -134,6 +134,14 @@ pub fn paste_text(text: &str, options: &PasteOptions) -> Result<()> {
     std::thread::sleep(Duration::from_millis(
         options.paste_delay_ms.clamp(20, 1000),
     ));
+    // If the floating HUD was clicked it took foreground; give it back to the
+    // original target window before sending the paste chord.
+    if let Some(hwnd) = options.target_hwnd {
+        if hwnd != 0 && foreground_window().hwnd != hwnd {
+            focus_window(hwnd);
+            std::thread::sleep(Duration::from_millis(70));
+        }
+    }
     if options.terminal {
         send_combo(&[0x11, 0x10], 0x56); // Ctrl+Shift+V
     } else {
@@ -284,15 +292,10 @@ pub fn foreground_window() -> ForegroundInfo {
 #[cfg(windows)]
 pub fn work_area_logical() -> Option<(f32, f32, f32, f32)> {
     use windows::Win32::Foundation::RECT;
-    use windows::Win32::Graphics::Gdi::{GetDC, GetDeviceCaps, ReleaseDC, LOGPIXELSX};
-    use windows::Win32::UI::HiDpi::{
-        SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
-    };
     use windows::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETWORKAREA};
     let mut rect = RECT::default();
-    // SAFETY: standard work-area query and screen-DC DPI lookup; the DC is released.
+    // SAFETY: standard work-area query into a stack RECT.
     unsafe {
-        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         SystemParametersInfoW(
             SPI_GETWORKAREA,
             0,
@@ -300,19 +303,13 @@ pub fn work_area_logical() -> Option<(f32, f32, f32, f32)> {
             Default::default(),
         )
         .ok()?;
-        let dc = GetDC(None);
-        let dpi = if dc.is_invalid() {
-            96
-        } else {
-            GetDeviceCaps(dc, LOGPIXELSX)
-        };
-        ReleaseDC(None, dc);
-        let scale = (dpi as f32 / 96.0).max(0.75);
+        // Physical pixels; the caller converts to egui points with the live
+        // pixels_per_point (GetDeviceCaps can report 96 under DPI virtualization).
         Some((
-            rect.left as f32 / scale,
-            rect.top as f32 / scale,
-            (rect.right - rect.left) as f32 / scale,
-            (rect.bottom - rect.top) as f32 / scale,
+            rect.left as f32,
+            rect.top as f32,
+            (rect.right - rect.left) as f32,
+            (rect.bottom - rect.top) as f32,
         ))
     }
 }
@@ -320,6 +317,32 @@ pub fn work_area_logical() -> Option<(f32, f32, f32, f32)> {
 #[cfg(not(windows))]
 pub fn work_area_logical() -> Option<(f32, f32, f32, f32)> {
     None
+}
+
+/// Move a top-level window by title to physical pixel (x, y), keeping it
+/// topmost without changing size or activation. Used to pin the floating HUD
+/// after egui creates its viewport (avoids DPI-point conversion ambiguity).
+#[cfg(windows)]
+pub fn move_window_by_title(title: &str, x: i32, y: i32) -> bool {
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOSIZE,
+    };
+    let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: title is NUL-terminated; SetWindowPos only repositions the found HWND.
+    unsafe {
+        match FindWindowW(PCWSTR::null(), PCWSTR(wide.as_ptr())) {
+            Ok(hwnd) if !hwnd.0.is_null() => {
+                SetWindowPos(hwnd, HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE).is_ok()
+            }
+            _ => false,
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn move_window_by_title(_title: &str, _x: i32, _y: i32) -> bool {
+    false
 }
 
 /// Short tone kinds.
@@ -331,42 +354,265 @@ pub enum Tone {
     Error,
 }
 
-/// Play a short feedback tone on a background thread. Uses Win32 Beep; volume
-/// 0 disables tones, and themes change the pitch pattern.
+/// Play a synthesized feedback sound for the chosen theme. The WAV is written
+/// to a temp file and played asynchronously through PlaySound, which replaces
+/// any previous tone and honours the volume setting.
 pub fn play_tone(kind: Tone, theme: &str, volume: f32) {
     if volume <= 0.01 {
         return;
     }
     let theme = theme.to_owned();
     std::thread::spawn(move || {
-        let rise_fall = theme == "rise_and_fall";
-        let (first, second) = match (kind, rise_fall) {
-            (Tone::Start, true) => (660u32, 880u32),
-            (Tone::Stop, true) => (880, 440),
-            (Tone::Start, _) => (880, 0),
-            (Tone::Stop, _) => (660, 0),
-            (Tone::Cancel, _) => (520, 390),
-            (Tone::Error, _) => (300, 220),
+        let core_kind = match kind {
+            Tone::Start => berlivo_core::sounds::ToneKind::Start,
+            Tone::Stop => berlivo_core::sounds::ToneKind::Stop,
+            Tone::Cancel => berlivo_core::sounds::ToneKind::Cancel,
+            Tone::Error => berlivo_core::sounds::ToneKind::Error,
         };
-        beep(first, 70);
-        if second > 0 {
-            std::thread::sleep(Duration::from_millis(20));
-            beep(second, 80);
+        let wav = berlivo_core::sounds::pattern(&theme, core_kind, volume);
+        if wav.is_empty() {
+            return;
+        }
+        let dir = std::env::temp_dir().join("Berlivo Sounds");
+        let _ = std::fs::create_dir_all(&dir);
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let path = dir.join(format!("{theme}-{kind:?}-{stamp}.wav").to_lowercase());
+        if std::fs::write(&path, wav).is_ok() {
+            crate::windows_audio::play_wav_async(&path);
+            // Best-effort cleanup of old temp sound files; PlaySound keeps its
+            // own handle to the file while playing.
+            if let Ok(entries) = std::fs::read_dir(&dir) {
+                for entry in entries.flatten() {
+                    if entry.path() != path {
+                        if let Ok(meta) = entry.metadata() {
+                            if let Ok(modified) = meta.modified() {
+                                if modified
+                                    .elapsed()
+                                    .map(|d| d.as_secs() > 300)
+                                    .unwrap_or(false)
+                                {
+                                    let _ = std::fs::remove_file(entry.path());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     });
 }
 
+/// Press the media Play/Pause key (used for "Pause media while dictating").
+pub fn send_media_key() {
+    tap_key(0xB3);
+}
+
+/// Bring a window to the foreground (used before pasting when the floating
+/// HUD was clicked and took focus).
 #[cfg(windows)]
-fn beep(freq: u32, ms: u32) {
-    use windows::Win32::System::Diagnostics::Debug::Beep;
-    // SAFETY: Beep is a simple kernel call with value arguments.
+pub fn focus_window(hwnd: isize) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
+        ShowWindow, SW_RESTORE,
+    };
+    if hwnd == 0 {
+        return;
+    }
+    // SAFETY: all handles are Win32 window/thread handles; AttachThreadInput
+    // pairs are detached before returning.
     unsafe {
-        let _ = Beep(freq, ms);
+        let target = HWND(hwnd as *mut core::ffi::c_void);
+        let foreground = GetForegroundWindow();
+        let current_thread = GetCurrentThreadId();
+        let foreground_thread = if foreground.0.is_null() {
+            0
+        } else {
+            GetWindowThreadProcessId(foreground, None)
+        };
+        let target_thread = GetWindowThreadProcessId(target, None);
+        let attach_foreground = foreground_thread != 0
+            && foreground_thread != current_thread
+            && AttachThreadInput(current_thread, foreground_thread, true).as_bool();
+        let attach_target = target_thread != 0
+            && target_thread != current_thread
+            && AttachThreadInput(current_thread, target_thread, true).as_bool();
+        let _ = ShowWindow(target, SW_RESTORE);
+        let _ = BringWindowToTop(target);
+        let _ = SetForegroundWindow(target);
+        if attach_target {
+            let _ = AttachThreadInput(current_thread, target_thread, false);
+        }
+        if attach_foreground {
+            let _ = AttachThreadInput(current_thread, foreground_thread, false);
+        }
     }
 }
 
 #[cfg(not(windows))]
-fn beep(_freq: u32, _ms: u32) {}
+pub fn focus_window(_hwnd: isize) {}
+
+/// Running process names (lower-case exe names with extension).
+#[cfg(windows)]
+pub fn running_process_names() -> Vec<String> {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+    let mut names = Vec::new();
+    // SAFETY: snapshot handle is closed before returning; entry struct is POD.
+    unsafe {
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return names;
+        };
+        let mut entry = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        if Process32FirstW(snapshot, &mut entry).is_ok() {
+            loop {
+                let len = entry
+                    .szExeFile
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(entry.szExeFile.len());
+                let name = String::from_utf16_lossy(&entry.szExeFile[..len]).to_ascii_lowercase();
+                if !name.is_empty() {
+                    names.push(name);
+                }
+                if Process32NextW(snapshot, &mut entry).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snapshot);
+    }
+    names
+}
+
+#[cfg(not(windows))]
+pub fn running_process_names() -> Vec<String> {
+    Vec::new()
+}
+
+/// Titles of visible top-level windows.
+#[cfg(windows)]
+pub fn visible_window_titles() -> Vec<String> {
+    use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowTextLengthW, GetWindowTextW, IsWindowVisible,
+    };
+    struct Collector {
+        titles: Vec<String>,
+    }
+    unsafe extern "system" fn callback(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        // SAFETY: lparam is the &mut Collector passed from EnumWindows below.
+        let collector = unsafe { &mut *(lparam.0 as *mut Collector) };
+        // SAFETY: standard window queries on a valid HWND from EnumWindows.
+        unsafe {
+            if IsWindowVisible(hwnd).as_bool() {
+                let len = GetWindowTextLengthW(hwnd);
+                if len > 0 && len < 512 {
+                    let mut buf = [0u16; 512];
+                    let read = GetWindowTextW(hwnd, &mut buf);
+                    if read > 0 {
+                        collector
+                            .titles
+                            .push(String::from_utf16_lossy(&buf[..read as usize]));
+                    }
+                }
+            }
+        }
+        BOOL(1)
+    }
+    let mut collector = Collector { titles: Vec::new() };
+    // SAFETY: callback only accesses the collector for the duration of the call.
+    unsafe {
+        let _ = EnumWindows(
+            Some(callback),
+            LPARAM(&mut collector as *mut Collector as isize),
+        );
+    }
+    collector.titles
+}
+
+#[cfg(not(windows))]
+pub fn visible_window_titles() -> Vec<String> {
+    Vec::new()
+}
+
+/// Heuristic active call detection: running processes + visible window titles.
+pub fn detect_call_apps() -> Vec<(String, String)> {
+    let processes = running_process_names();
+    let titles = visible_window_titles();
+    berlivo_core::meetings::detect_call_apps(&processes, &titles)
+}
+
+/// Keyboard layout id (e.g. `0x0409`) of the foreground window's thread.
+#[cfg(windows)]
+pub fn foreground_keyboard_layout() -> Option<String> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    // SAFETY: plain Win32 queries; no handles retained.
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.0.is_null() {
+            return None;
+        }
+        let tid = GetWindowThreadProcessId(hwnd, None);
+        let hkl = GetKeyboardLayout(tid);
+        let id = (hkl.0 as usize) & 0xFFFF;
+        if id == 0 {
+            None
+        } else {
+            Some(format!("0x{id:04X}"))
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn foreground_keyboard_layout() -> Option<String> {
+    None
+}
+
+/// Ask the foreground window to switch keyboard layout (`0x0409` style).
+#[cfg(windows)]
+pub fn switch_foreground_keyboard_layout(layout_id: &str) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, PostMessageW, WM_INPUTLANGCHANGEREQUEST,
+    };
+    let cleaned = layout_id
+        .trim()
+        .trim_start_matches("0x")
+        .trim_start_matches("0X");
+    let Ok(id) = u32::from_str_radix(cleaned, 16) else {
+        return false;
+    };
+    // SAFETY: PostMessage with WM_INPUTLANGCHANGEREQUEST takes the HKL in lParam.
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.0.is_null() {
+            return false;
+        }
+        PostMessageW(
+            hwnd,
+            WM_INPUTLANGCHANGEREQUEST,
+            windows::Win32::Foundation::WPARAM(0),
+            windows::Win32::Foundation::LPARAM(id as isize),
+        )
+        .is_ok()
+    }
+}
+
+#[cfg(not(windows))]
+pub fn switch_foreground_keyboard_layout(_layout_id: &str) -> bool {
+    false
+}
 
 /// Ensure only one Berlivo GUI runs per user session.
 #[cfg(windows)]
@@ -457,6 +703,20 @@ pub fn capture_screen_rgba() -> Result<(u32, u32, Vec<u8>)> {
 #[cfg(not(windows))]
 pub fn capture_screen_rgba() -> Result<(u32, u32, Vec<u8>)> {
     anyhow::bail!("screenshots are implemented on Windows only")
+}
+
+/// Capture the screen and put it on the clipboard as an image (Copy-only).
+pub fn copy_screen_to_clipboard() -> Result<()> {
+    let (width, height, rgba) = capture_screen_rgba()?;
+    let mut clipboard = arboard::Clipboard::new().context("opening clipboard")?;
+    clipboard
+        .set_image(arboard::ImageData {
+            width: width as usize,
+            height: height as usize,
+            bytes: std::borrow::Cow::Owned(rgba),
+        })
+        .context("copying screenshot")?;
+    Ok(())
 }
 
 /// Capture the screen, save a PNG in `folder`, copy it to the clipboard, and
