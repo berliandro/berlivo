@@ -19,14 +19,12 @@ use crate::messages::{AppCommand, HudAction};
 pub const OAK_950: Color32 = Color32::from_rgb(0x0F, 0x0C, 0x08);
 pub const OAK_900: Color32 = Color32::from_rgb(0x17, 0x12, 0x0C);
 pub const OAK_700: Color32 = Color32::from_rgb(0x2C, 0x22, 0x17);
-pub const OAK_600: Color32 = Color32::from_rgb(0x3B, 0x2C, 0x1D);
-pub const GRAIN_SHADOW: Color32 = Color32::from_rgb(0x0B, 0x08, 0x06);
-pub const GRAIN_LIGHT: Color32 = Color32::from_rgb(0x4E, 0x38, 0x23);
 pub const BRASS_700: Color32 = Color32::from_rgb(0x6B, 0x53, 0x27);
 pub const BRASS_500: Color32 = Color32::from_rgb(0xB0, 0x8C, 0x4A);
 pub const BRASS_300: Color32 = Color32::from_rgb(0xD9, 0xBC, 0x7A);
 pub const IVORY_100: Color32 = Color32::from_rgb(0xED, 0xE4, 0xCE);
-pub const IVORY_400: Color32 = Color32::from_rgb(0xB3, 0xA6, 0x8B);
+// Sidebar metadata / hint baseline: at least #B8A086 on dark walnut.
+pub const IVORY_400: Color32 = Color32::from_rgb(0xB8, 0xA0, 0x86);
 pub const IVORY_600: Color32 = Color32::from_rgb(0x7E, 0x73, 0x5F);
 pub const OXBLOOD_700: Color32 = Color32::from_rgb(0x4E, 0x1D, 0x1A);
 pub const OXBLOOD_500: Color32 = Color32::from_rgb(0x7A, 0x2E, 0x28);
@@ -67,26 +65,10 @@ fn periodic_noise(x: f32, y: f32, px: i32, py: i32, seed: u32) -> f32 {
     top + (bottom - top) * sy
 }
 
-fn lerp_f(a: f32, b: f32, t: f32) -> f32 {
-    a + (b - a) * t.clamp(0.0, 1.0)
-}
-
-fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
-    let t = t.clamp(0.0, 1.0);
-    Color32::from_rgb(
-        lerp_f(a.r() as f32, b.r() as f32, t) as u8,
-        lerp_f(a.g() as f32, b.g() as f32, t) as u8,
-        lerp_f(a.b() as f32, b.b() as f32, t) as u8,
-    )
-}
-
 /// Precomputed procedural textures shared by the HUD and the main window.
 pub struct RadioArt {
-    pub wood: TextureHandle,
-    /// "Got Wood?"-style light birch/pine plank background (seamless 512 tile).
-    pub planks: TextureHandle,
-    /// Soft additive warm light used to brighten the center of wood panels.
-    pub glow: TextureHandle,
+    /// Darker 256x256 walnut planks for the rail and secondary panels.
+    pub planks_dark: TextureHandle,
     pub grunge: TextureHandle,
 }
 
@@ -97,132 +79,10 @@ impl RadioArt {
             ..TextureOptions::LINEAR
         };
 
-        // 512×512 seamless vertical-plank light wood (the reference look):
-        // four 128px planks with seams, fine vertical grain, and warm honey
-        // shading from cream center to tan edges.
-        let psize = 512usize;
-        let mut planks = Vec::with_capacity(psize * psize * 4);
-        let plank_w = 128i32;
-        for y in 0..psize {
-            for x in 0..psize {
-                let fx = x as f32;
-                let fy = y as f32;
-                let plank = x as i32 / plank_w;
-                let local_x = (x as i32 % plank_w) as f32;
-                // Per-plank base variation (warmth + slight brightness).
-                let plank_tone = hash2(plank, 17, 5) * 0.6 + 0.2;
-                // Vertical grain: thin vertical noise with gentle waviness.
-                let wav =
-                    (fy / 512.0 * std::f32::consts::TAU * 2.0 + plank as f32 * 1.7).sin() * 3.5;
-                let gx = fx + wav;
-                let n1 = periodic_noise(gx / 2.0, fy / 64.0, 256, 8, 23);
-                let n2 = periodic_noise(gx / 7.0, fy / 32.0, 73, 16, 41);
-                let n3 = periodic_noise(gx / 1.35, fy / 96.0, 379, 5, 67);
-                let grain = n1 * 0.42 + n2 * 0.30 + n3 * 0.28;
-                // Fine dark grain lines every so often.
-                let line = ((n1 * 7.0 + n2 * 3.0).sin() * 0.5 + 0.5).powf(6.0);
-                // Base honey-birch gradient across the plank.
-                let mut col = lerp_color(
-                    Color32::from_rgb(0xC9, 0x9C, 0x6A),
-                    Color32::from_rgb(0xE6, 0xC6, 0x9D),
-                    (grain * 0.72 + plank_tone * 0.28).clamp(0.0, 1.0),
-                );
-                // Bright cream streaks where the grain is light.
-                if grain > 0.66 {
-                    let k = ((grain - 0.66) / 0.34).clamp(0.0, 1.0) * 0.45;
-                    col = lerp_color(col, Color32::from_rgb(0xF1, 0xD9, 0xB6), k);
-                }
-                // Dark grain lines.
-                col = lerp_color(
-                    col,
-                    Color32::from_rgb(0xA8, 0x79, 0x4A),
-                    (line * 0.42).clamp(0.0, 1.0),
-                );
-                // Plank seams: 2px dark groove + 2px light chamfer.
-                let seam_edge = local_x.min((plank_w - 1) as f32 - local_x);
-                if seam_edge < 1.2 {
-                    col = lerp_color(col, Color32::from_rgb(0x92, 0x67, 0x3E), 0.62);
-                } else if seam_edge < 2.8 && local_x > (plank_w as f32) * 0.5 {
-                    col = lerp_color(col, Color32::from_rgb(0xF4, 0xE0, 0xC0), 0.30);
-                }
-                // Sparse tiny knots/pores.
-                let pore = hash2(x as i32, y as i32, 211);
-                if pore > 0.996 {
-                    col = lerp_color(col, Color32::from_rgb(0x9B, 0x6F, 0x42), 0.35);
-                }
-                planks.extend_from_slice(&[col.r(), col.g(), col.b(), 255]);
-            }
-        }
-        let planks = ctx.load_texture(
-            "berlivo-wood-planks",
-            egui::ColorImage::from_rgba_unmultiplied([psize, psize], &planks),
-            repeat,
-        );
-
-        // Soft additive warm light: premultiplied (rgb, a=0) adds light without
-        // darkening the edges, mimicking the reference's bright center.
-        let gsize = 128usize;
-        let mut glow = Vec::with_capacity(gsize * gsize * 4);
-        for y in 0..gsize {
-            for x in 0..gsize {
-                let nx = (x as f32 + 0.5) / gsize as f32 * 2.0 - 1.0;
-                let ny = (y as f32 + 0.5) / gsize as f32 * 2.0 - 1.0;
-                let d = ((nx * 0.85).powi(2) + (ny * 0.95).powi(2)).sqrt().min(1.4);
-                let f = (1.0 - d / 1.35).clamp(0.0, 1.0).powf(1.6);
-                let r = (58.0 * f) as u8;
-                let g = (50.0 * f) as u8;
-                let b = (36.0 * f) as u8;
-                glow.extend_from_slice(&[r, g, b, 0]);
-            }
-        }
-        let glow = ctx.load_texture(
-            "berlivo-wood-glow",
-            egui::ColorImage::from_rgba_premultiplied([gsize, gsize], &glow),
-            TextureOptions::LINEAR,
-        );
-
-        // 256×256 seamless dark-oak tile: anisotropic grain bands + pores.
-        let size = 256usize;
-        let mut wood = Vec::with_capacity(size * size * 4);
-        for y in 0..size {
-            for x in 0..size {
-                let fx = x as f32;
-                let fy = y as f32;
-                let n1 = periodic_noise(fx / 8.0, fy / 64.0, 32, 4, 7);
-                let n2 = periodic_noise(fx / 3.0, fy / 24.0, 86, 11, 19);
-                let n = n1 * 0.68 + n2 * 0.32;
-                // Grain rings run mostly along Y (vertical boards) with waviness.
-                let rings =
-                    (n * 9.0 + FY_WRAP(fy) * 0.16 + (fx / 256.0) * std::f32::consts::TAU * 2.0)
-                        .sin()
-                        * 0.5
-                        + 0.5;
-                let mut base = lerp_color(OAK_900, OAK_700, 0.30 + n * 0.32 + rings * 0.28);
-                if rings > 0.86 {
-                    let k = ((rings - 0.86) / 0.14).clamp(0.0, 1.0) * 0.30;
-                    base = lerp_color(base, GRAIN_SHADOW, k);
-                } else if n > 0.90 {
-                    let k = ((n - 0.90) / 0.10).clamp(0.0, 1.0) * 0.16;
-                    base = lerp_color(base, GRAIN_LIGHT, k);
-                }
-                // Fine vertical pores.
-                let pore = hash2(x as i32, y as i32, 71);
-                if pore > 0.992 {
-                    base = lerp_color(base, GRAIN_SHADOW, 0.25);
-                } else if pore > 0.986 {
-                    base = lerp_color(base, GRAIN_LIGHT, 0.10);
-                }
-                // Subtle brightness drift across boards for depth.
-                let board = ((x as f32 / 64.0).sin().abs() * 0.06).clamp(0.0, 1.0);
-                base = lerp_color(base, OAK_600, board * 0.22);
-                wood.extend_from_slice(&[base.r(), base.g(), base.b(), 255]);
-            }
-        }
-        let wood = ctx.load_texture(
-            "berlivo-oak-tile",
-            egui::ColorImage::from_rgba_unmultiplied([size, size], &wood),
-            repeat,
-        );
+        // The three dark-walnut tiles live in `wood::WalnutTiles`: generated from
+        // pure math once per process and shared here as cheap handle clones.
+        let tiles = super::wood::walnut_for(ctx);
+        let planks_dark = tiles.dark.clone();
 
         // 128×128 grunge/scratch alpha tile (drawn with a low-alpha tint).
         let gsize = 128usize;
@@ -247,35 +107,15 @@ impl RadioArt {
         );
 
         Self {
-            wood,
-            planks,
-            glow,
+            planks_dark,
             grunge,
         }
     }
 
-    /// Paint the reference-style light wood plank background across `rect`,
-    /// with the soft center highlight.
-    pub fn paint_planks(&self, painter: &egui::Painter, rect: Rect) {
-        let uv = Rect::from_min_size(
-            Pos2::ZERO,
-            Vec2::new(rect.width() / 512.0, rect.height() / 512.0),
-        );
-        painter.image(self.planks.id(), rect, uv, Color32::WHITE);
-        let centered = Rect::from_center_size(rect.center(), rect.size() * 0.92);
-        painter.image(
-            self.glow.id(),
-            centered,
-            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-            Color32::WHITE,
-        );
+    /// Paint the darker 256px walnut tile, used by the rail and secondary panels.
+    pub fn paint_planks_dark(&self, painter: &egui::Painter, rect: Rect, tint: Color32) {
+        painter.image(self.planks_dark.id(), rect, tile_uv(rect, 256.0), tint);
     }
-}
-
-/// Wobbly vertical coordinate used in the wood ring formula (keeps seams soft).
-#[allow(non_snake_case)]
-fn FY_WRAP(y: f32) -> f32 {
-    y
 }
 
 fn tile_uv(rect: Rect, tile: f32) -> Rect {
@@ -285,10 +125,9 @@ fn tile_uv(rect: Rect, tile: f32) -> Rect {
     )
 }
 
-/// Draw the dark-oak wood texture over `rect`, with a quiet bevel and a few
-/// hairline scratches. `tint` can dim it (for hover/disabled states).
+/// Draw the darker 256px walnut rail tile over `rect`. `tint` can dim it.
 pub fn paint_wood(painter: &egui::Painter, art: &RadioArt, rect: Rect, tint: Color32) {
-    painter.image(art.wood.id(), rect, tile_uv(rect, 256.0), tint);
+    painter.image(art.planks_dark.id(), rect, tile_uv(rect, 256.0), tint);
 }
 
 /// Flat dark faceplate with a 1px top-left light bevel and bottom dark bevel.

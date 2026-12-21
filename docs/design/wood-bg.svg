@@ -1,79 +1,172 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800">
-  <!-- Berlivo "Got Wood?"-style light wood plank background (procedural remake).
-       Runtime uses the same recipe as a precomputed egui texture in radio.rs
-       (RadioArt::planks + RadioArt::glow); this SVG is the design reference copy. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- Berlivo pure-code dark walnut marquetry reference tile.
+       No embedded rasters, no filter or blend modes: only gradients, paths,
+       groups and clip paths, so resvg renders it faithfully and it tiles. -->
   <defs>
-    <linearGradient id="base" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#D3A677"/>
-      <stop offset="0.5" stop-color="#E2C198"/>
-      <stop offset="1" stop-color="#D2A576"/>
+    <clipPath id="p0"><rect x="0" y="0" width="512" height="64"/></clipPath>
+    <clipPath id="p1"><rect x="0" y="64" width="512" height="64"/></clipPath>
+    <clipPath id="p2"><rect x="0" y="128" width="512" height="64"/></clipPath>
+    <clipPath id="p3"><rect x="0" y="192" width="512" height="64"/></clipPath>
+    <clipPath id="p4"><rect x="0" y="256" width="512" height="64"/></clipPath>
+    <clipPath id="p5"><rect x="0" y="320" width="512" height="64"/></clipPath>
+    <clipPath id="p6"><rect x="0" y="384" width="512" height="64"/></clipPath>
+    <clipPath id="p7"><rect x="0" y="448" width="512" height="64"/></clipPath>
+    <!-- Narrow veneer tone band: adjacent boards stay in warm dark walnut. -->
+    <linearGradient id="veneerA" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2A1A11"/>
+      <stop offset="0.45" stop-color="#251710"/>
+      <stop offset="1" stop-color="#20130C"/>
     </linearGradient>
-    <radialGradient id="light" cx="50%" cy="46%" r="62%">
-      <stop offset="0" stop-color="#FFF1D8" stop-opacity="0.38"/>
-      <stop offset="0.55" stop-color="#F8E2C2" stop-opacity="0.14"/>
-      <stop offset="1" stop-color="#9A6C3F" stop-opacity="0.22"/>
-    </radialGradient>
-    <linearGradient id="seam" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#8E6339" stop-opacity="0.55"/>
-      <stop offset="0.45" stop-color="#B5885B" stop-opacity="0.15"/>
-      <stop offset="1" stop-color="#F4DFC0" stop-opacity="0.35"/>
+    <linearGradient id="veneerB" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#281911"/>
+      <stop offset="0.5" stop-color="#24160F"/>
+      <stop offset="1" stop-color="#1F120C"/>
     </linearGradient>
-    <filter id="grain" x="0" y="0" width="100%" height="100%">
-      <feTurbulence type="fractalNoise" baseFrequency="0.018 0.0045" numOctaves="3" seed="23" result="noise"/>
-      <feColorMatrix in="noise" type="matrix"
-        values="0 0 0 0 0.46
-                0 0 0 0 0.31
-                0 0 0 0 0.16
-                0.55 0.25 0 0 -0.26" result="tinted"/>
-      <feComposite in="tinted" in2="SourceGraphic" operator="in"/>
-    </filter>
-    <filter id="fine" x="0" y="0" width="100%" height="100%">
-      <feTurbulence type="fractalNoise" baseFrequency="0.09 0.002" numOctaves="2" seed="67" result="n"/>
-      <feColorMatrix in="n" type="matrix"
-        values="0 0 0 0 1
-                0 0 0 0 0.93
-                0 0 0 0 0.8
-                0.5 0 0 0 -0.18" result="t"/>
-      <feComposite in="t" in2="SourceGraphic" operator="in"/>
-    </filter>
+    <linearGradient id="veneerC" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2B1B12"/>
+      <stop offset="0.5" stop-color="#261810"/>
+      <stop offset="1" stop-color="#21140D"/>
+    </linearGradient>
   </defs>
-  <rect width="1200" height="800" fill="url(#base)"/>
-  <!-- per-plank brightness variation -->
-  <g>
-    <rect x="0" width="150" height="800" fill="#C99B6C" opacity="0.22"/>
-    <rect x="150" width="150" height="800" fill="#F0D5B1" opacity="0.10"/>
-    <rect x="300" width="150" height="800" fill="#C59667" opacity="0.12"/>
-    <rect x="450" width="150" height="800" fill="#EACBA4" opacity="0.08"/>
-    <rect x="600" width="150" height="800" fill="#C59667" opacity="0.14"/>
-    <rect x="750" width="150" height="800" fill="#F1D7B3" opacity="0.10"/>
-    <rect x="900" width="150" height="800" fill="#C69768" opacity="0.16"/>
-    <rect x="1050" width="150" height="800" fill="#EACBA4" opacity="0.08"/>
+
+  <!-- Base veneer -->
+  <rect width="512" height="512" fill="#22140D"/>
+
+  <!-- Plank 0: long cathedral grain, phase A -->
+  <g clip-path="url(#p0)">
+    <rect x="0" y="0" width="512" height="64" fill="url(#veneerA)"/>
+    <g fill="none" stroke-linecap="round">
+      <path d="M-8 20 C 110 10, 236 30, 520 14" stroke="#4C301E" stroke-width="1.3" opacity="0.33"/>
+      <path d="M-8 31 C 128 22, 250 41, 520 26" stroke="#5A3A24" stroke-width="0.9" opacity="0.22"/>
+      <path d="M-8 43 C 140 34, 268 52, 520 39" stroke="#4A2E1C" stroke-width="1.1" opacity="0.28"/>
+      <path d="M-8 55 C 150 47, 290 61, 520 51" stroke="#160C07" stroke-width="0.9" opacity="0.35"/>
+      <path d="M-8 15 C 96 7, 210 22, 520 10" stroke="#170D08" stroke-width="0.7" opacity="0.30"/>
+      <path d="M 330 6 C 356 20, 372 38, 364 62" stroke="#3E2718" stroke-width="1.0" opacity="0.20"/>
+    </g>
+    <ellipse cx="128" cy="33" rx="21" ry="6.5" fill="none" stroke="#130B06" stroke-width="0.9" opacity="0.28"/>
+    <ellipse cx="128" cy="33" rx="9" ry="2.6" fill="#170D08" opacity="0.22"/>
   </g>
-  <!-- coarse grain + fine cream streaks -->
-  <rect width="1200" height="800" fill="#DAB387" filter="url(#grain)"/>
-  <rect width="1200" height="800" fill="#E3BF95" filter="url(#fine)"/>
-  <!-- plank seams every 150px -->
-  <g>
-    <rect x="0" y="0" width="4" height="800" fill="url(#seam)"/>
-    <rect x="150" y="0" width="4" height="800" fill="url(#seam)"/>
-    <rect x="300" y="0" width="4" height="800" fill="url(#seam)"/>
-    <rect x="450" y="0" width="4" height="800" fill="url(#seam)"/>
-    <rect x="600" y="0" width="4" height="800" fill="url(#seam)"/>
-    <rect x="750" y="0" width="4" height="800" fill="url(#seam)"/>
-    <rect x="900" y="0" width="4" height="800" fill="url(#seam)"/>
-    <rect x="1050" y="0" width="4" height="800" fill="url(#seam)"/>
+
+  <!-- Plank 1: bookmatched counter-drift, phase B -->
+  <g clip-path="url(#p1)">
+    <rect x="0" y="64" width="512" height="64" fill="url(#veneerB)"/>
+    <g fill="none" stroke-linecap="round">
+      <path d="M-8 86 C 132 96, 260 74, 520 90" stroke="#4A2E1C" stroke-width="1.2" opacity="0.30"/>
+      <path d="M-8 97 C 118 108, 246 88, 520 102" stroke="#583823" stroke-width="0.9" opacity="0.20"/>
+      <path d="M-8 109 C 104 119, 258 98, 520 114" stroke="#4B2F1D" stroke-width="1.1" opacity="0.26"/>
+      <path d="M-8 120 C 160 126, 300 111, 520 123" stroke="#150C07" stroke-width="1.0" opacity="0.34"/>
+      <path d="M-8 75 C 126 82, 282 65, 520 79" stroke="#160C07" stroke-width="0.7" opacity="0.28"/>
+      <path d="M 80 68 C 64 82, 58 100, 70 127" stroke="#3C2617" stroke-width="0.9" opacity="0.22"/>
+    </g>
+    <ellipse cx="382" cy="95" rx="18" ry="5.5" fill="none" stroke="#130B06" stroke-width="0.8" opacity="0.24"/>
+    <ellipse cx="382" cy="95" rx="7" ry="2.2" fill="#170D08" opacity="0.20"/>
   </g>
-  <!-- centered warm light and edge vignette -->
-  <rect width="1200" height="800" fill="url(#light)"/>
-  <!-- sparse pores / knots -->
-  <g fill="#9B6F42" opacity="0.35">
-    <ellipse cx="88" cy="212" rx="1.2" ry="9"/>
-    <ellipse cx="238" cy="520" rx="1.1" ry="7"/>
-    <ellipse cx="385" cy="146" rx="1.3" ry="11"/>
-    <ellipse cx="512" cy="640" rx="1.0" ry="8"/>
-    <ellipse cx="673" cy="304" rx="1.2" ry="10"/>
-    <ellipse cx="828" cy="128" rx="1.1" ry="7"/>
-    <ellipse cx="962" cy="472" rx="1.3" ry="11"/>
-    <ellipse cx="1102" cy="258" rx="1.1" ry="8"/>
+
+  <!-- Plank 2: grain phase C, quieter -->
+  <g clip-path="url(#p2)">
+    <rect x="0" y="128" width="512" height="64" fill="url(#veneerC)"/>
+    <g fill="none" stroke-linecap="round">
+      <path d="M-8 144 C 104 136, 244 156, 520 140" stroke="#4D311F" stroke-width="1.2" opacity="0.30"/>
+      <path d="M-8 156 C 146 148, 282 166, 520 152" stroke="#5A3A24" stroke-width="0.8" opacity="0.20"/>
+      <path d="M-8 169 C 120 162, 258 178, 520 166" stroke="#472C1B" stroke-width="1.1" opacity="0.25"/>
+      <path d="M-8 181 C 166 175, 300 187, 520 178" stroke="#160C07" stroke-width="0.9" opacity="0.33"/>
+      <path d="M-8 138 C 90 132, 220 146, 520 134" stroke="#170D08" stroke-width="0.7" opacity="0.26"/>
+    </g>
+  </g>
+
+  <!-- Plank 3: grain dipped around small knot -->
+  <g clip-path="url(#p3)">
+    <rect x="0" y="192" width="512" height="64" fill="url(#veneerA)"/>
+    <g fill="none" stroke-linecap="round">
+      <path d="M-8 208 C 86 200, 172 206, 236 216 C 304 226, 392 214, 520 204" stroke="#4E311F" stroke-width="1.2" opacity="0.31"/>
+      <path d="M-8 220 C 92 214, 170 220, 232 230 C 304 240, 386 228, 520 218" stroke="#5B3B25" stroke-width="0.9" opacity="0.21"/>
+      <path d="M-8 233 C 100 228, 176 234, 236 244 C 306 254, 394 242, 520 232" stroke="#4A2E1C" stroke-width="1.1" opacity="0.26"/>
+      <path d="M-8 246 C 140 242, 320 252, 520 244" stroke="#150C07" stroke-width="0.9" opacity="0.33"/>
+      <path d="M-8 201 C 102 194, 258 202, 520 196" stroke="#170D08" stroke-width="0.7" opacity="0.27"/>
+    </g>
+    <ellipse cx="248" cy="236" rx="15" ry="5" fill="none" stroke="#120A06" stroke-width="0.9" opacity="0.26"/>
+    <ellipse cx="248" cy="236" rx="6" ry="2" fill="#160C07" opacity="0.22"/>
+  </g>
+
+  <!-- Plank 4: bookmatched phase B -->
+  <g clip-path="url(#p4)">
+    <rect x="0" y="256" width="512" height="64" fill="url(#veneerB)"/>
+    <g fill="none" stroke-linecap="round">
+      <path d="M-8 272 C 124 282, 254 264, 520 276" stroke="#4B2F1D" stroke-width="1.2" opacity="0.30"/>
+      <path d="M-8 284 C 134 294, 270 276, 520 288" stroke="#583823" stroke-width="0.8" opacity="0.20"/>
+      <path d="M-8 297 C 150 304, 300 290, 520 300" stroke="#472C1B" stroke-width="1.1" opacity="0.25"/>
+      <path d="M-8 309 C 110 314, 310 303, 520 311" stroke="#150C07" stroke-width="0.9" opacity="0.32"/>
+      <path d="M-8 264 C 126 271, 286 258, 520 267" stroke="#160C07" stroke-width="0.7" opacity="0.26"/>
+      <path d="M 436 260 C 450 274, 454 292, 444 316" stroke="#3D2617" stroke-width="0.9" opacity="0.21"/>
+    </g>
+  </g>
+
+  <!-- Plank 5: grain phase A, slight counter-drift -->
+  <g clip-path="url(#p5)">
+    <rect x="0" y="320" width="512" height="64" fill="url(#veneerC)"/>
+    <g fill="none" stroke-linecap="round">
+      <path d="M-8 334 C 108 326, 242 344, 520 330" stroke="#4D311F" stroke-width="1.2" opacity="0.30"/>
+      <path d="M-8 346 C 132 340, 266 356, 520 342" stroke="#5A3A24" stroke-width="0.8" opacity="0.20"/>
+      <path d="M-8 359 C 122 353, 254 367, 520 355" stroke="#482D1C" stroke-width="1.1" opacity="0.25"/>
+      <path d="M-8 371 C 176 367, 314 377, 520 368" stroke="#150C07" stroke-width="0.9" opacity="0.33"/>
+      <path d="M-8 328 C 98 322, 240 337, 520 324" stroke="#160C07" stroke-width="0.7" opacity="0.26"/>
+    </g>
+  </g>
+
+  <!-- Plank 6: bookmatched phase C -->
+  <g clip-path="url(#p6)">
+    <rect x="0" y="384" width="512" height="64" fill="url(#veneerA)"/>
+    <g fill="none" stroke-linecap="round">
+      <path d="M-8 400 C 130 408, 260 390, 520 402" stroke="#4C301E" stroke-width="1.2" opacity="0.30"/>
+      <path d="M-8 412 C 142 420, 274 402, 520 414" stroke="#593924" stroke-width="0.9" opacity="0.20"/>
+      <path d="M-8 425 C 128 431, 280 414, 520 426" stroke="#482D1C" stroke-width="1.1" opacity="0.25"/>
+      <path d="M-8 437 C 150 442, 310 431, 520 438" stroke="#150C07" stroke-width="0.9" opacity="0.32"/>
+      <path d="M-8 392 C 116 399, 282 386, 520 395" stroke="#160C07" stroke-width="0.7" opacity="0.26"/>
+      <path d="M 68 388 C 82 402, 88 420, 78 442" stroke="#3D2617" stroke-width="0.9" opacity="0.21"/>
+    </g>
+  </g>
+
+  <!-- Plank 7: grain phase B -->
+  <g clip-path="url(#p7)">
+    <rect x="0" y="448" width="512" height="64" fill="url(#veneerB)"/>
+    <g fill="none" stroke-linecap="round">
+      <path d="M-8 462 C 112 454, 244 472, 520 458" stroke="#4A2D1C" stroke-width="1.2" opacity="0.29"/>
+      <path d="M-8 474 C 138 468, 272 484, 520 470" stroke="#573722" stroke-width="0.8" opacity="0.20"/>
+      <path d="M-8 487 C 126 482, 260 496, 520 484" stroke="#462B1A" stroke-width="1.1" opacity="0.24"/>
+      <path d="M-8 498 C 170 494, 302 505, 520 496" stroke="#150C07" stroke-width="0.9" opacity="0.32"/>
+      <path d="M-8 455 C 104 449, 242 464, 520 452" stroke="#160C07" stroke-width="0.7" opacity="0.26"/>
+    </g>
+  </g>
+
+  <!-- Fine satin pores: sparse short horizontal incisions -->
+  <g stroke="#140B06" stroke-width="0.8" stroke-linecap="round" opacity="0.22">
+    <path d="M 54 24 h 9 M 218 29 h 7 M 332 46 h 10 M 464 22 h 6"/>
+    <path d="M 92 90 h 8 M 204 106 h 9 M 300 80 h 6 M 446 114 h 8"/>
+    <path d="M 40 151 h 7 M 172 170 h 9 M 286 145 h 8 M 420 175 h 6"/>
+    <path d="M 70 219 h 8 M 154 242 h 7 M 342 208 h 9 M 482 238 h 6"/>
+    <path d="M 36 281 h 7 M 190 302 h 9 M 320 276 h 6 M 478 303 h 8"/>
+    <path d="M 64 345 h 8 M 214 362 h 7 M 356 340 h 9 M 470 368 h 6"/>
+    <path d="M 52 407 h 7 M 186 430 h 9 M 330 402 h 6 M 458 431 h 8"/>
+    <path d="M 76 471 h 8 M 222 490 h 7 M 364 468 h 9 M 486 492 h 6"/>
+  </g>
+
+  <!-- Gentle 1px shared-edge seams: dark lower edge, warm catch on the next -->
+  <g stroke-linecap="butt">
+    <g stroke="#0D0705" stroke-width="1" opacity="0.82">
+      <path d="M 0 63.5 H 512 M 0 127.5 H 512 M 0 191.5 H 512 M 0 255.5 H 512"/>
+      <path d="M 0 319.5 H 512 M 0 383.5 H 512 M 0 447.5 H 512 M 0 511.5 H 512"/>
+    </g>
+    <g stroke="#6E4A32" stroke-width="1" opacity="0.34">
+      <path d="M 0 0.5 H 512 M 0 64.5 H 512 M 0 128.5 H 512 M 0 192.5 H 512"/>
+      <path d="M 0 256.5 H 512 M 0 320.5 H 512 M 0 384.5 H 512 M 0 448.5 H 512"/>
+    </g>
+    <!-- Staggered butt-joints: a 1px hairline plus 1px warm catch, no bar -->
+    <g stroke="#0E0806" stroke-width="1" opacity="0.68">
+      <path d="M 142.5 64 V 128 M 142.5 64 V 128"/>
+      <path d="M 360.5 192 V 256 M 126.5 320 V 384 M 404.5 448 V 512"/>
+    </g>
+    <g stroke="#5A3A24" stroke-width="1" opacity="0.28">
+      <path d="M 143.5 64 V 128 M 361.5 192 V 256 M 127.5 320 V 384 M 405.5 448 V 512"/>
+    </g>
   </g>
 </svg>
