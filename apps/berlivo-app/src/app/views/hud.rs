@@ -35,18 +35,19 @@ use crate::messages::AppCommand;
 use crate::platform;
 
 // ---------------------------------------------------------------------------
-// Frozen geometry (logical points): bar body + margins for the feathered cast
-// shadow. Default: body 350.7 x 72 at (54, 6) inside a 416 x 152 surface;
-// classic: body 253.3 x 52 at (40, 4) inside a 304 x 108 surface. Margins
-// contain the full shadow extents (left band 288s, bottom drop 392s, right
-// 40s, top 10s) so the feather always fades to zero inside the bitmap.
+// Frozen geometry (logical points): symmetric bar body + margins for the
+// single soft cast shadow. Default: body 400.1 x 72 at (40, 28) inside a
+// 480 x 146 surface; classic: body 289 x 52 at (32, 20) inside a 352 x 108
+// surface. Margins contain the full shadow extents (blur 130s with a slight
+// lower-left offset: ~24s left, 19s top, 21s right, 26s bottom) so the feather
+// always fades to zero inside the bitmap.
 
 /// Default HUD surface width (bar body + shadow margins).
-pub const HUD_W: f32 = 416.0;
+pub const HUD_W: f32 = 480.0;
 /// Default HUD surface height.
-pub const HUD_H: f32 = 152.0;
+pub const HUD_H: f32 = 146.0;
 /// Classic compact surface width.
-pub const CLASSIC_W: f32 = 304.0;
+pub const CLASSIC_W: f32 = 352.0;
 /// Classic compact surface height.
 pub const CLASSIC_H: f32 = 108.0;
 
@@ -54,14 +55,14 @@ pub const CLASSIC_H: f32 = 108.0;
 const HUD_BODY_H: f32 = 72.0;
 /// Classic compact body height.
 const CLASSIC_BODY_H: f32 = 52.0;
-/// Left margin (shadow band) of the default surface.
-const HUD_BODY_X: f32 = 54.0;
+/// Left margin (shadow room) of the default surface.
+const HUD_BODY_X: f32 = 40.0;
 /// Top margin of the default surface.
-const HUD_BODY_Y: f32 = 6.0;
+const HUD_BODY_Y: f32 = 28.0;
 /// Left margin of the classic surface.
-const CLASSIC_BODY_X: f32 = 40.0;
+const CLASSIC_BODY_X: f32 = 32.0;
 /// Top margin of the classic surface.
-const CLASSIC_BODY_Y: f32 = 4.0;
+const CLASSIC_BODY_Y: f32 = 20.0;
 
 /// Recording pulse period in seconds.
 const PULSE_PERIOD: f32 = 1.6;

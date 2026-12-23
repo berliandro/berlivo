@@ -10,7 +10,7 @@
 use std::ops::RangeInclusive;
 
 use eframe::egui::{
-    self, Align2, Color32, Context, CornerRadius, CursorIcon, FontId, Key, Painter, Pos2, Rect,
+    self, Align2, Color32, Context, CornerRadius, CursorIcon, FontId, Painter, Pos2, Rect,
     Response, Sense, Stroke, StrokeKind, TextStyle, Ui, Vec2, Visuals,
 };
 
@@ -285,105 +285,23 @@ pub enum WaveState {
 
 /// Recessed segmented selector: aluminum track, selected segment as a raised
 /// graphite key pill. Returns each segment's rect.
-pub fn paint_segmented(
-    painter: &Painter,
-    rect: Rect,
-    labels: &[&str],
-    selected: usize,
-) -> Vec<Rect> {
-    let mut segments = Vec::with_capacity(labels.len());
-    if rect.width() <= 4.0 || rect.height() <= 4.0 {
-        return segments;
-    }
-    let radius = (rect.height() * 0.5).round().min(255.0) as u8;
-    // Flat recessed track + hairline.
-    painter.add(egui::Shape::Vec(well_shapes(
-        None, rect, radius, false, false,
-    )));
-    if labels.is_empty() {
-        return segments;
-    }
-    let inner = rect.shrink(3.0);
-    let seg_w = inner.width() / labels.len() as f32;
-    let seg_r = ((inner.height() * 0.5).round() as u8).max(1);
-    for (i, label) in labels.iter().enumerate() {
-        let seg = Rect::from_min_size(
-            Pos2::new(inner.left() + i as f32 * seg_w, inner.top()),
-            Vec2::new(seg_w, inner.height()),
-        );
-        segments.push(seg);
-        if i == selected {
-            // Flat graphite pill: solid fill + soft right light + hairline.
-            let pill_radii = CornerRadius::same(seg_r);
-            let body = super::hardware::paint::round_rect_poly(seg, pill_radii, 6);
-            painter.rect_filled(seg, pill_radii, hw::KEY_GRAPHITE_FILL);
-            super::hardware::materials::key_reflections(painter, &body, seg, 0.14, 0.0);
-            painter.rect_stroke(
-                seg,
-                pill_radii,
-                Stroke::new(1.0_f32, with_alpha(hw::GRAPHITE_BOTTOM_LIP, 0.80)),
-                StrokeKind::Inside,
-            );
-        }
-        let ink = if i == selected {
-            hw::GRAPHITE_LABEL
-        } else {
-            hw::LABEL_INK
-        };
-        let galley = painter.layout_no_wrap(label.to_uppercase(), typography::label(11.0), ink);
-        let pos = seg.center() - galley.size() * 0.5;
-        painter
-            .with_clip_rect(seg.shrink2(Vec2::new(2.0, 0.0)))
-            .galley(pos, galley, ink);
-    }
-    segments
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IconTone {
+    /// Square graphite micro-key with a hairline.
     Quiet,
+    /// Low-emphasis row/utility action: no resting box, quiet ink, subtle
+    /// hover well. Use for repetitive, non-primary actions such as removing a
+    /// list row.
+    Ghost,
 }
 
 /// What [`segmented`] reports back.
-pub struct SegmentedResponse {
-    pub response: Response,
-    pub clicked: Option<usize>,
-}
+pub use super::hardware::segmented::SegmentedResponse;
 
-/// Segmented selector widget (hardware style: see [`paint_segmented`]).
+/// Segmented selector widget, delegated to the reusable hardware library.
+/// Two-option controls behave as toggles on click.
 pub fn segmented(ui: &mut Ui, width: f32, labels: &[&str], selected: usize) -> SegmentedResponse {
-    let enabled = ui.is_enabled();
-    let sense = if enabled {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 28.0), sense);
-
-    let mut clicked = None;
-    if ui.is_rect_visible(rect) {
-        let segments = paint_segmented(ui.painter(), rect, labels, selected);
-        if enabled {
-            if response.hovered() {
-                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-            }
-            if response.clicked() {
-                response.request_focus();
-                clicked = response
-                    .interact_pointer_pos()
-                    .and_then(|pos| segments.iter().position(|seg| seg.contains(pos)));
-            }
-        }
-        if response.has_focus() {
-            let r = ((rect.height() * 0.5).round() as u8).max(1);
-            focus_ring(ui.painter(), rect.expand(1.0), r + 1);
-        }
-        if !enabled {
-            quilt(ui.painter(), rect, ((rect.height() * 0.5) as u8).max(1));
-        }
-    }
-
-    SegmentedResponse { response, clicked }
+    super::hardware::segmented::segmented(ui, width, labels, selected)
 }
 
 /// Horizontal hardware slider with optional right-aligned mono readout.
@@ -397,143 +315,17 @@ pub fn slider(
     super::hardware::slider::horizontal(ui, value, range, width, readout)
 }
 
-fn quilt(painter: &Painter, rect: Rect, radius: u8) {
-    painter.rect_filled(
-        rect,
-        CornerRadius::same(radius),
-        Color32::from_rgba_premultiplied(150, 152, 155, 150),
-    );
-}
-
-#[inline]
-fn toggle_fraction(value: bool) -> f32 {
-    if value {
-        1.0
-    } else {
-        0.0
-    }
-}
-
-/// Hardware toggle: recessed aluminum capsule with a dark groove and a
-/// graphite pill thumb. ON lights a small record-red lamp in the groove (the
-/// track itself is never filled with accent color).
-pub fn paint_toggle(painter: &Painter, rect: Rect, t: f32, hovered: bool) {
-    let t = t.clamp(0.0, 1.0);
-    let on = t > 0.5;
-    let radius = ((rect.height() * 0.5).round() as u8).max(1);
-    let corner = CornerRadius::same(radius);
-    let track = rect;
-    // Flat monochrome capsule track: well tone off, graphite on.
-    let track_fill = if on {
-        if hovered {
-            hw::KEY_GRAPHITE_HOVER
-        } else {
-            hw::KEY_GRAPHITE_FILL
-        }
-    } else if hovered {
-        hw::SURFACE_WELL_HOVER
-    } else {
-        hw::SURFACE_WELL
-    };
-    painter.rect_filled(track, corner, track_fill);
-    painter.rect_stroke(
-        track,
-        corner,
-        Stroke::new(
-            1.0_f32,
-            with_alpha(
-                if on {
-                    Color32::from_rgb(0x0f, 0x11, 0x14)
-                } else {
-                    hw::SURFACE_BORDER_INK
-                },
-                0.45,
-            ),
-        ),
-        StrokeKind::Inside,
-    );
-    // Flat thumb: light aluminum when on, graphite when off.
-    let travel = (rect.width() - 22.0).max(0.0);
-    let cx = rect.left() + 11.0 + t * travel;
-    let thumb = Rect::from_center_size(Pos2::new(cx, rect.center().y), Vec2::new(18.0, 18.0));
-    let tr = 9u8;
-    let thumb_radii = CornerRadius::same(tr);
-    let body = super::hardware::paint::round_rect_poly(thumb, thumb_radii, 6);
-    if on {
-        painter.rect_filled(thumb, thumb_radii, hw::THUMB_LIGHT);
-        painter.rect_stroke(
-            thumb,
-            thumb_radii,
-            Stroke::new(1.0_f32, with_alpha(Color32::BLACK, 0.18)),
-            StrokeKind::Inside,
-        );
-    } else {
-        painter.rect_filled(thumb, thumb_radii, hw::KEY_GRAPHITE_FILL);
-        super::hardware::materials::key_reflections(painter, &body, thumb, 0.16, 0.0);
-        painter.rect_stroke(
-            thumb,
-            thumb_radii,
-            Stroke::new(
-                1.0_f32,
-                with_alpha(Color32::from_rgb(0x0d, 0x0f, 0x12), 0.70),
-            ),
-            StrokeKind::Inside,
-        );
-    }
-}
-
 /// 38x22 hardware toggle. Toggles on click (or Space/Enter while focused).
 pub fn toggle(ui: &mut Ui, value: &mut bool) -> Response {
-    let enabled = ui.is_enabled();
-    let sense = if enabled {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
-    let (rect, mut response) = ui.allocate_exact_size(Vec2::new(38.0, 22.0), sense);
-
-    if enabled {
-        if response.clicked() {
-            response.request_focus();
-        }
-        let keyboard = response.has_focus()
-            && ui.input(|i| i.key_pressed(Key::Space) || i.key_pressed(Key::Enter));
-        if response.clicked() || keyboard {
-            *value = !*value;
-            response.mark_changed();
-        }
-        if response.hovered() {
-            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-        }
-    }
-
-    if ui.is_rect_visible(rect) {
-        let t = toggle_fraction(*value);
-        paint_toggle(ui.painter(), rect, t, enabled && response.hovered());
-        if response.has_focus() {
-            focus_ring(
-                ui.painter(),
-                rect.expand(2.0),
-                ((rect.height() * 0.5) as u8) + 2,
-            );
-        }
-        if !enabled {
-            quilt(ui.painter(), rect, ((rect.height() * 0.5) as u8).max(1));
-        }
-    }
-
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, *value, "")
-    });
-
-    response
+    super::hardware::toggle::toggle(ui, value, &super::hardware::toggle::ToggleConfig::default())
 }
 
-/// Square graphite micro-key with a centered 16px engraved icon.
+/// Square graphite micro-key (`IconTone::Quiet`) or a boxless low-emphasis
+/// action (`IconTone::Ghost`) with a centered 16px engraved icon.
 pub fn icon_button(
     ui: &mut Ui,
     size: f32,
-    _tone: IconTone,
+    tone: IconTone,
     paint: impl FnOnce(&Painter, Rect, Color32),
 ) -> Response {
     let enabled = ui.is_enabled();
@@ -550,40 +342,78 @@ pub fn icon_button(
         let painter = ui.painter();
         let hovered = enabled && response.hovered();
         let pressed = enabled && response.is_pointer_button_down_on();
-        let cap = if pressed {
-            rect.translate(Vec2::new(0.0, 1.5))
-        } else {
-            rect
-        };
-        graphite_key_cap(&ctx, painter, cap, RADIUS_SM, hovered, pressed);
-        if response.has_focus() {
-            painter.rect_stroke(
-                rect.shrink(2.5),
-                CornerRadius::same(RADIUS_XS),
-                Stroke::new(1.2_f32, with_alpha(hw::BRASS_GOLD_SPEC, 0.65)),
-                StrokeKind::Inside,
-            );
-        }
-        let ink = if enabled {
-            if hovered {
-                Color32::from_rgb(0xf2, 0xf3, 0xf4)
+        if tone == IconTone::Ghost {
+            // Plain row action: no resting box; a quiet hover well keeps it
+            // discoverable without competing with the row content.
+            let cap = if pressed {
+                rect.translate(Vec2::new(0.0, 0.5))
             } else {
-                hw::GRAPHITE_LABEL
+                rect
+            };
+            if hovered || pressed {
+                painter.rect_filled(
+                    cap,
+                    CornerRadius::same(RADIUS_SM),
+                    if pressed {
+                        with_alpha(hw::SURFACE_BORDER_INK, 0.12)
+                    } else {
+                        with_alpha(hw::SURFACE_BORDER_INK, 0.06)
+                    },
+                );
+            }
+            if response.has_focus() {
+                focus_ring(painter, rect.expand(1.0), RADIUS_SM);
+            }
+            let ink = if enabled {
+                if hovered {
+                    hw::TEXT_STRONG
+                } else {
+                    hw::TEXT_CAPTION_INK
+                }
+            } else {
+                with_alpha(hw::TEXT_CAPTION_INK, 0.40)
+            };
+            let icon = Rect::from_center_size(cap.center(), Vec2::splat(16.0));
+            paint(painter, icon, ink);
+            if enabled && hovered {
+                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
             }
         } else {
-            with_alpha(hw::GRAPHITE_LABEL, 0.45)
-        };
-        let icon = Rect::from_center_size(cap.center(), Vec2::splat(16.0));
-        paint(painter, icon, ink);
-        if !enabled {
-            painter.rect_filled(
-                rect,
-                CornerRadius::same(RADIUS_SM),
-                with_alpha(Color32::from_rgb(0xc9, 0xcb, 0xce), 0.5),
-            );
-        }
-        if enabled && hovered {
-            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+            let cap = if pressed {
+                rect.translate(Vec2::new(0.0, 1.5))
+            } else {
+                rect
+            };
+            graphite_key_cap(&ctx, painter, cap, RADIUS_SM, hovered, pressed);
+            if response.has_focus() {
+                painter.rect_stroke(
+                    rect.shrink(2.5),
+                    CornerRadius::same(RADIUS_XS),
+                    Stroke::new(1.2_f32, with_alpha(hw::BRASS_GOLD_SPEC, 0.65)),
+                    StrokeKind::Inside,
+                );
+            }
+            let ink = if enabled {
+                if hovered {
+                    Color32::from_rgb(0xf2, 0xf3, 0xf4)
+                } else {
+                    hw::GRAPHITE_LABEL
+                }
+            } else {
+                with_alpha(hw::GRAPHITE_LABEL, 0.45)
+            };
+            let icon = Rect::from_center_size(cap.center(), Vec2::splat(16.0));
+            paint(painter, icon, ink);
+            if !enabled {
+                painter.rect_filled(
+                    rect,
+                    CornerRadius::same(RADIUS_SM),
+                    with_alpha(Color32::from_rgb(0xc9, 0xcb, 0xce), 0.5),
+                );
+            }
+            if enabled && hovered {
+                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+            }
         }
     }
 

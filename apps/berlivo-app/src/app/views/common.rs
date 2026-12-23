@@ -442,6 +442,14 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str) -> Response {
     .on_hover_text(tooltip)
 }
 
+/// Boxless low-emphasis icon action for repeated row-level actions.
+pub fn ghost_icon_button(ui: &mut Ui, icon: Icon, tooltip: &str) -> Response {
+    theme::icon_button(ui, 26.0, theme::IconTone::Ghost, |painter, rect, ink| {
+        icons::draw(painter, rect, icon, ink)
+    })
+    .on_hover_text(tooltip)
+}
+
 // ---------------------------------------------------------------------------
 // Inputs
 

@@ -1,12 +1,12 @@
-//! Low-level vector paint helpers: gradients, polygons, arcs, grain.
+﻿//! Low-level vector paint helpers: gradients, polygons, arcs, grain.
 //!
 //! Everything here is pure [`egui`] geometry (`Mesh`, `Shape`) - no raster
 //! assets, no blur filters and no extra crates. Gradients are built from
 //! clipped convex strips (linear) or triangle rings (radial) so colour
 //! interpolation stays faithful in the glow renderer.
 
-use eframe::egui::epaint::Vertex;
-use eframe::egui::{
+use egui::epaint::Vertex;
+use egui::{
     self, Color32, Context, CornerRadius, Mesh, Painter, Pos2, Rect, Shape, Stroke, TextureHandle,
     TextureId, TextureOptions, Vec2,
 };
@@ -544,7 +544,7 @@ pub fn stroke_round_rect(painter: &Painter, rect: Rect, radius: u8, width: f32, 
         rect,
         CornerRadius::same(radius),
         Stroke::new(width, color),
-        eframe::egui::StrokeKind::Inside,
+        egui::StrokeKind::Inside,
     );
 }
 
@@ -627,9 +627,9 @@ pub fn paint_directional_ring(
 // ---------------------------------------------------------------------------
 // Grain texture (procedural, generated once per egui Context)
 
-fn grain_image() -> eframe::egui::ColorImage {
+fn grain_image() -> egui::ColorImage {
     let size = 128usize;
-    let mut image = eframe::egui::ColorImage::new([size, size], Color32::TRANSPARENT);
+    let mut image = egui::ColorImage::new([size, size], Color32::TRANSPARENT);
     let mut state: u32 = 0x9e37_79b9;
     let mut next = || {
         state = state.wrapping_mul(1664525).wrapping_add(1013904223);

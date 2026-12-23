@@ -15,7 +15,7 @@ use eframe::egui::{
     Response, RichText, ScrollArea, Sense, Stroke, Ui, Vec2,
 };
 
-use super::super::hardware::{bar, knob, materials, oled, tokens as hw, typography};
+use super::super::hardware::{bar, fader, knob, materials, oled, tokens as hw, typography};
 use super::super::icons::{self, Icon};
 use super::super::theme;
 use super::super::{BerlivoApp, EngineState, LastResult, Pane};
@@ -342,24 +342,25 @@ pub(super) fn pane_dictate(app: &mut BerlivoApp, ui: &mut Ui) {
 // ---------------------------------------------------------------------------
 // Hero deck (control deck: clean bar + hardware keys + graphite selector)
 
-/// The clean Berlivo bar: aluminum slab, brass eyelet, brand wordmark and
-/// OLED glass with live waveform + rec dot + mono readout. No buttons, icons,
-/// knobs or sliders live on it.
+/// The clean Berlivo bar: aluminum slab, symmetric brass audio jacks and a
+/// centered OLED glass with live waveform + rec dot + mono readout. No
+/// buttons, icons, knobs, sliders or wordmark live on it.
 fn bar_display(app: &BerlivoApp, ui: &mut Ui, width: f32) {
-    // Body height so that slab + left shadow band fit the column width.
-    let body_h = ((width - 4.0) / (bar::BAR_ASPECT + 0.68)).clamp(64.0, 150.0);
+    // Body height so that the slab + its single soft shadow fit the column.
+    let body_h = ((width - 4.0) / (bar::BAR_ASPECT + 0.74)).clamp(56.0, 150.0);
     let body_w = body_h * bar::BAR_ASPECT;
-    let band_w = body_h * 0.68;
-    let total_w = body_w + band_w;
-    let top_pad = 4.0;
-    let reserve_h = top_pad + body_h * 1.93 + 8.0;
+    let (shadow_l, shadow_t, shadow_r, shadow_b) = bar::shadow_extents(body_h);
+    let side_pad = shadow_l.max(shadow_r) + 3.0;
+    let total_w = body_w + side_pad * 2.0;
+    let top_pad = shadow_t + 3.0;
+    let reserve_h = top_pad + body_h + shadow_b + 3.0;
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, reserve_h), Sense::hover());
     if !ui.is_rect_visible(rect) {
         return;
     }
     let left = rect.left() + ((width - total_w) * 0.5).max(0.0);
     let body = Rect::from_min_size(
-        Pos2::new(left + band_w, rect.top() + top_pad),
+        Pos2::new(left + side_pad, rect.top() + top_pad),
         Vec2::new(body_w, body_h),
     );
 
@@ -860,20 +861,34 @@ fn dictate_route_column(
     hairline(ui);
     ui.add_space(theme::S12);
 
-    // Large matte-aluminum rotary knob: Input sensitivity (0..100%).
-    let mut sense = app.settings.audio.sensitivity.clamp(0.0, 1.0);
-    let diameter = (width * 0.44).clamp(104.0, 148.0);
+    // Vertical hardware fader: Input sensitivity (0..100%, 1% steps). All
+    // metrics (length, track width, ticks, labels) come from the library's
+    // FaderConfig, so the same component can be resized or re-scaled elsewhere.
+    let mut sense_pct = (app.settings.audio.sensitivity.clamp(0.0, 1.0) * 100.0).round();
+    let fader_cfg = fader::FaderConfig {
+        height: 168.0,
+        track_width: 34.0,
+        thumb_height: 54.0,
+        min: 0.0,
+        max: 100.0,
+        step: 1.0,
+        major_ticks: 5,
+        minor_per_major: 4,
+        show_tick_labels: true,
+        decimals: 0,
+        label_suffix: "%".into(),
+        ..fader::FaderConfig::default()
+    };
     ui.vertical_centered(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        let resp = knob::large(ui, &mut sense, diameter, true);
+        let resp = fader::vertical(ui, &mut sense_pct, &fader_cfg);
         if resp.changed() {
-            app.settings.audio.sensitivity = sense;
+            app.settings.audio.sensitivity = (sense_pct / 100.0).clamp(0.0, 1.0);
             app.save_settings();
         }
-        ui.add_space(theme::S2);
+        ui.add_space(theme::S8);
         let caption = "INPUT SENSITIVITY";
         let galley = typography::engraved_galley(ui.painter(), caption, 9.5, hw::LABEL_INK);
-        ui.add_space(theme::S2);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = theme::S6;
             let total = galley.size().x + theme::S12 + 40.0;
@@ -881,7 +896,7 @@ fn dictate_route_column(
             let (grect, _) = ui.allocate_exact_size(galley.size(), Sense::hover());
             ui.painter()
                 .galley(grect.min, galley.clone(), hw::LABEL_INK);
-            let readout = format!("{:>3.0}%", sense * 100.0);
+            let readout = format!("{:>3.0}%", sense_pct);
             mono_label(ui, readout, 12.5, theme::TEXT_PRIMARY);
         });
         ui.add_space(theme::S4);

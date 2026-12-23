@@ -422,28 +422,30 @@ fn pane_title(pane: Pane) -> (&'static str, &'static str) {
 // Sidebar
 
 fn sidebar(app: &mut BerlivoApp, ui: &mut Ui) {
-    // Brand: BERLIVO wordmark set in our Space Grotesk Bold brand face and a
-    // tracked Space Mono tagline.
+    // Brand lockup: BERLIVO wordmark set in our Space Grotesk Bold brand face
+    // and a tracked Space Mono tagline, both flush to the same left edge.
+    let brand_left = ui.cursor().left();
     let (brand_rect, _) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::hover());
-    title::paint_title(
+    let _logo_extent = title::paint_title_at(
         ui.painter(),
-        Rect::from_min_size(
-            Pos2::new(brand_rect.left(), brand_rect.top() + 1.0),
-            Vec2::new(152.0, 32.0),
-        ),
+        Pos2::new(brand_left, brand_rect.top() - 5.0),
+        33.0,
         hw::LOGO_OUTLINE,
     );
-    ui.add_space(theme::S6);
-    ui.add(
-        egui::Label::new(
-            RichText::new("CLOUD VOICE HARNESS")
-                .font(theme::mono(8.5))
-                .color(theme::TEXT_MUTED)
-                .extra_letter_spacing(1.1),
-        )
-        .selectable(false),
-    );
+    ui.add_space(theme::S2);
+    ui.scope(|ui| {
+        ui.set_width(ui.available_width());
+        ui.add(
+            egui::Label::new(
+                RichText::new("CLOUD VOICE HARNESS")
+                    .font(theme::mono(8.5))
+                    .color(theme::TEXT_MUTED)
+                    .extra_letter_spacing(1.1),
+            )
+            .selectable(false),
+        );
+    });
     ui.add_space(theme::S12);
     hairline(ui);
     ui.add_space(theme::S12);

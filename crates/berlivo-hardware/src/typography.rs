@@ -1,12 +1,12 @@
-//! Typography: Berlivo's own type system — **Space Grotesk** + **Space Mono**
+//! Typography: Berlivo's own type system â€” **Space Grotesk** + **Space Mono**
 //! (both SIL Open Font License 1.1, embedded in the binary).
 //!
 //! Chosen for the "modern-minimalist yet retro" hardware world:
 //! - **Space Grotesk** (Florian Karsten, 2018) is the proportional companion
 //!   of Space Mono: a clean contemporary grotesque that keeps the retro
-//!   1960s–70s advertising quirks — engineered, calm, and distinctive as the
+//!   1960sâ€“70s advertising quirks â€” engineered, calm, and distinctive as the
 //!   brand, heading, body and uppercase label face.
-//! - **Space Mono** (Colophon Foundry, 2016) draws on 1960s–70s geometric
+//! - **Space Mono** (Colophon Foundry, 2016) draws on 1960sâ€“70s geometric
 //!   lettering (Microgramma / Eurostile, NASA Worm, early computer displays)
 //!   with a dotted zero; used for OLED readouts, metadata and keycaps.
 //!
@@ -15,8 +15,8 @@
 
 use std::sync::Arc;
 
-use eframe::egui::text::{LayoutJob, TextFormat};
-use eframe::egui::{
+use egui::text::{LayoutJob, TextFormat};
+use egui::{
     Align2, Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Galley, Painter, Pos2,
     Rect,
 };
@@ -29,11 +29,15 @@ pub const FAMILY_LABEL: &str = "hw-label";
 pub const FAMILY_MONO: &str = "hw-mono";
 pub const FAMILY_MONO_BOLD: &str = "hw-mono-bold";
 
-const SG_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/SpaceGrotesk-Regular.ttf");
-const SG_MEDIUM: &[u8] = include_bytes!("../../../assets/fonts/SpaceGrotesk-Medium.ttf");
-const SG_BOLD: &[u8] = include_bytes!("../../../assets/fonts/SpaceGrotesk-Bold.ttf");
-const SM_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/SpaceMono-Regular.ttf");
-const SM_BOLD: &[u8] = include_bytes!("../../../assets/fonts/SpaceMono-Bold.ttf");
+const SG_REGULAR: &[u8] =
+    include_bytes!("../../../apps/berlivo-app/assets/fonts/SpaceGrotesk-Regular.ttf");
+const SG_MEDIUM: &[u8] =
+    include_bytes!("../../../apps/berlivo-app/assets/fonts/SpaceGrotesk-Medium.ttf");
+const SG_BOLD: &[u8] =
+    include_bytes!("../../../apps/berlivo-app/assets/fonts/SpaceGrotesk-Bold.ttf");
+const SM_REGULAR: &[u8] =
+    include_bytes!("../../../apps/berlivo-app/assets/fonts/SpaceMono-Regular.ttf");
+const SM_BOLD: &[u8] = include_bytes!("../../../apps/berlivo-app/assets/fonts/SpaceMono-Bold.ttf");
 
 /// Register the embedded Space Grotesk / Space Mono faces into an egui
 /// [`FontDefinitions`]. egui's bundled faces remain as glyph fallbacks.

@@ -1,4 +1,4 @@
-//! Rotary hardware controls (kit assets `knob-silver.svg` / `knob-trim-dark.svg`).
+﻿//! Rotary hardware controls (kit assets `knob-silver.svg` / `knob-trim-dark.svg`).
 //!
 //! - **Large knob**: matte bead-blasted aluminum (never glossy chrome), thin
 //!   dark hairline rim, one raised ridge bar across the diameter shaded with a
@@ -9,7 +9,7 @@
 //!   bevel ring, 60-tooth low-contrast knurl band with a lit sector, mid ring,
 //!   chrome hairline crescent, matte cap disc, 18-dot ring and spiral arc.
 
-use eframe::egui::{
+use egui::{
     Color32, Context, CornerRadius, CursorIcon, Key, Painter, Pos2, Rect, Response, Sense, Shape,
     Stroke, Ui, Vec2,
 };
@@ -316,7 +316,7 @@ pub fn large(ui: &mut Ui, value: &mut f32, diameter: f32, show_dial: bool) -> Re
             painter_disabled(ui.painter(), center, radius);
         }
     }
-    response.widget_info(|| eframe::egui::WidgetInfo::slider(enabled, v as f64, ""));
+    response.widget_info(|| egui::WidgetInfo::slider(enabled, v as f64, ""));
     response
 }
 
@@ -728,7 +728,7 @@ pub fn trim(ui: &mut Ui, value: &mut f32, radius: f32) -> Response {
             painter_disabled(painter, center, radius);
         }
     }
-    response.widget_info(|| eframe::egui::WidgetInfo::slider(enabled, v as f64, ""));
+    response.widget_info(|| egui::WidgetInfo::slider(enabled, v as f64, ""));
     response
 }
 

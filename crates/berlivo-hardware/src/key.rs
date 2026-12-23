@@ -9,9 +9,7 @@
 //! [`KeyTone::Record`] (the single record-red key per view) and
 //! [`KeyTone::Danger`] (graphite with red label and hairline).
 
-use eframe::egui::{
-    Color32, Context, CornerRadius, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2,
-};
+use egui::{Color32, Context, CornerRadius, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 
 use super::materials::{graphite_key_cap, key_reflections, seam_h};
 use super::paint::{mix, round_rect_poly, stroke_round_rect, with_alpha};

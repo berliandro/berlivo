@@ -1,11 +1,11 @@
-//! Brushed brass eyelet / socket (kit asset `assets/eyelet.svg`, 120x120).
+﻿//! Brushed brass eyelet / socket (kit asset `assets/eyelet.svg`, 120x120).
 //!
 //! Geometry is authored in the asset's 120-unit canvas centred on (60, 60);
 //! callers pass the outer bezel radius they want and everything scales from
 //! the kit tokens (silver bezel #dfe1ea -> #8f929c, brass body #a2864c ->
 //! #dcc488, cream specular, black bore).
 
-use eframe::egui::{Color32, Painter, Pos2, Shape, Stroke, Vec2};
+use egui::{Color32, Painter, Pos2, Shape, Stroke, Vec2};
 
 use super::paint::{radial_mesh_full, stroke_arc, with_alpha};
 use super::tokens::*;

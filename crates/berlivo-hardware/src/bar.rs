@@ -1,161 +1,111 @@
-//! The clean Berlivo bar surface (Reference #2).
+//! The clean Berlivo bar surface (symmetric hardware slab).
 //!
-//! Allowed content ONLY: bead-blasted aluminum slab + frame + grain, brass
-//! eyelet, Space Grotesk BERLIVO wordmark (full bar only), OLED glass with
-//! soft gloss, waveform + centre line, record dot + glow, mono readout, cast
-//! shadow. This component exposes **no** button, icon, knob or slider slots:
-//! it is a pure display object. Interaction belongs to the app around it
-//! (global hotkeys, keyboard transport).
+//! Allowed content ONLY: bead-blasted aluminum slab + frame + grain, a brass
+//! audio jack on **both** ends (symmetric lockup), centered OLED glass with
+//! soft gloss, waveform + centre line, record dot + glow, mono readout and one
+//! soft cast shadow from the whole silhouette. This component exposes **no**
+//! button, icon, knob or slider slots: it is a pure display object.
+//! Interaction belongs to the app around it (global hotkeys, keyboard
+//! transport, click-to-focus on the floating HUD).
 
-use eframe::egui::{Color32, Context, CornerRadius, Painter, Pos2, Rect, Shape, Vec2};
+use egui::{Color32, Context, CornerRadius, Painter, Pos2, Rect, Shape, Vec2};
 
 use super::paint::{
     clip_halfplane, fill_gradient_poly, fill_grid, gradient_mesh, grain_mesh, round_rect_poly,
-    smoothstep, with_alpha,
+    with_alpha,
 };
 use super::tokens::*;
-use super::{eyelet, oled, title};
+use super::{eyelet, oled};
 
-/// Body aspect (width / height) of the reference slab: 2409 x 421.4.
+/// Body aspect (width / height) of the symmetric slab: left jack cap +
+/// centered OLED + right jack cap.
 pub const BAR_ASPECT: f32 = BAR_BODY_W / BAR_BODY_H;
 
-/// Body aspect of the wordmark-free floating HUD slab (2052.5 x 421.4).
-pub const HUD_ASPECT: f32 = HUD_BODY_W / BAR_BODY_H;
+/// The floating HUD shares the symmetric slab geometry.
+pub const HUD_ASPECT: f32 = BAR_ASPECT;
 
 /// Body size for a given height, keeping the reference aspect.
 pub fn body_size(height: f32) -> Vec2 {
     Vec2::new(height * BAR_ASPECT, height)
 }
 
-/// HUD slab size for a given height (eyelet cap + OLED + right rim, no logo).
+/// HUD slab size for a given height (same symmetric aspect).
 pub fn hud_body_size(height: f32) -> Vec2 {
     Vec2::new(height * HUD_ASPECT, height)
 }
 
-/// Cast shadow fields (`#050607`): left band, bottom drop and corner cavity.
-/// No blur filters, no rectangular edges. `strength` scales the whole field
-/// (the in-app hero bar uses 0.48, the floating HUD a slightly lighter 0.56).
+// Single-shape shadow parameters in reference units (`s = body_h / 421.4`).
+// The shadow is one rounded-box distance field, offset slightly down-left to
+// follow the upper-right key light. It feathers across `SHADOW_BLUR` and
+// reaches zero before the body's shadow margins.
+const SHADOW_BLUR: f32 = 130.0;
+const SHADOW_DX: f32 = -8.0;
+const SHADOW_DY: f32 = 20.0;
+/// Peak alpha at the silhouette edge (scaled by the caller's strength).
+const SHADOW_PEAK: f32 = 0.62;
+
+/// Extra shadow reach (logical px) a caller must reserve around the bar body:
+/// `(left, top, right, bottom)`.
+pub fn shadow_extents(body_h: f32) -> (f32, f32, f32, f32) {
+    let s = body_h / BAR_BODY_H;
+    let blur = SHADOW_BLUR * s;
+    let dx = SHADOW_DX * s;
+    let dy = SHADOW_DY * s;
+    (blur - dx, blur - dy, blur + dx, blur + dy)
+}
+
+/// Signed distance from `(x, y)` to a rounded rectangle centred at `(cx, cy)`.
+fn rounded_box_sdf(x: f32, y: f32, cx: f32, cy: f32, half_w: f32, half_h: f32, r: f32) -> f32 {
+    let qx = (x - cx).abs() - (half_w - r).max(0.0);
+    let qy = (y - cy).abs() - (half_h - r).max(0.0);
+    let outside = (qx.max(0.0) * qx.max(0.0) + qy.max(0.0) * qy.max(0.0)).sqrt();
+    let inside = qx.max(qy).min(0.0);
+    outside + inside - r
+}
+
+/// Paint one soft cast shadow for the whole slab silhouette as a single
+/// feathered rounded-box field (no separate left band, corner cavity or bottom
+/// drop — so no seams or square corners can appear).
 fn paint_shadow(painter: &Painter, body: Rect, s: f32, strength: f32) {
-    let decay: [(f32, f32); 9] = [
-        (0.00, 0.585),
-        (0.03, 0.585),
-        (0.08, 0.545),
-        (0.16, 0.470),
-        (0.30, 0.350),
-        (0.50, 0.205),
-        (0.70, 0.100),
-        (0.86, 0.036),
-        (1.00, 0.000),
-    ];
-    // Bottom drop decay at fraction vt of its 392s falloff (peak-relative).
-    let decay_at = |vt: f32| -> f32 {
-        let vt = vt.clamp(0.0, 1.0);
-        let mut peak = 0.585;
-        for pair in decay.windows(2) {
-            if vt <= pair[1].0 {
-                let f = (vt - pair[0].0) / (pair[1].0 - pair[0].0);
-                peak = pair[0].1 + (pair[1].1 - pair[0].1) * f;
-                break;
-            }
-            peak = pair[1].1;
-        }
-        peak / 0.585
-    };
-
-    // --- Left band (x = body.left - 288s .. body.left) -------------------
-    // Above the lip it ramps in vertically; below the lip it follows the same
-    // decay as the bottom drop so the two fields meet without a seam.
-    let band = Rect::from_min_max(
-        Pos2::new(body.left() - 288.0 * s, body.top() - 10.0 * s),
-        Pos2::new(body.left(), body.bottom() + 392.0 * s),
-    );
-    let profile: [(f32, f32); 10] = [
-        (0.00, 0.054),
-        (0.11, 0.089),
-        (0.22, 0.143),
-        (0.34, 0.215),
-        (0.47, 0.313),
-        (0.62, 0.437),
-        (0.77, 0.532),
-        (0.88, 0.566),
-        (0.95, 0.610),
-        (1.00, 0.642),
-    ];
-    let mesh = fill_grid(band, 14, 24, |u, v| {
-        let t = u.clamp(0.0, 1.0);
-        let mut p = 0.054;
-        for pair in profile.windows(2) {
-            if t <= pair[1].0 {
-                let f = (t - pair[0].0) / (pair[1].0 - pair[0].0);
-                p = pair[0].1 + (pair[1].1 - pair[0].1) * f;
-                break;
-            }
-            p = pair[1].1;
-        }
-        let y = band.top() + band.height() * v;
-        let vertical = if y <= body.bottom() {
-            smoothstep(body.top() - 6.0 * s, body.top() + 270.0 * s, y)
-        } else {
-            // 0.642 (band edge) / 0.585 (drop peak) scale keeps the alpha equal
-            // to the drop field at x = body.left.
-            let vt = (y - body.bottom()) / (392.0 * s);
-            decay_at(vt) * (0.642 / 0.585)
-        };
-        with_alpha(
-            SHADOW_INK,
-            (p * vertical.min(1.10) * strength).clamp(0.0, 1.0),
-        )
-    });
-    painter.add(Shape::mesh(mesh));
-
-    // --- Corner cavity fill under the rounded bottom-left corner --------
-    let cavity = Rect::from_min_max(
-        Pos2::new(body.left(), body.bottom() - 86.0 * s),
-        Pos2::new(body.left() + 110.0 * s, body.bottom() + 3.0 * s),
-    );
-    painter.rect_filled(
-        cavity,
-        CornerRadius::ZERO,
-        with_alpha(SHADOW_INK, 0.56 * strength),
-    );
-
-    // --- Bottom drop (y = body.bottom - 4s .. body.bottom + 392s) --------
-    let drop = Rect::from_min_max(
-        Pos2::new(body.left(), body.bottom() - 4.0 * s),
-        Pos2::new(body.right() + 40.0 * s, body.bottom() + 392.0 * s),
-    );
-    let mesh = fill_grid(drop, 22, 14, |u, v| {
-        let x = drop.left() + drop.width() * u;
-        let y = drop.top() + drop.height() * v;
-        let vt = ((y - body.bottom()) / (392.0 * s)).clamp(0.0, 1.0);
-        let peak = 0.585 * decay_at(vt);
-        // Horizontal fade: 1.10 at the left edge (meets the left band), 1.0
-        // by +562s, full until right-437s, then to zero at right-8s.
-        let left_boost = 1.10 - 0.10 * smoothstep(body.left(), body.left() + 562.0 * s, x);
-        let right_fade = 1.0 - smoothstep(body.right() - 437.0 * s, body.right() - 8.0 * s, x);
-        with_alpha(
-            SHADOW_INK,
-            (peak * left_boost * right_fade * strength).clamp(0.0, 1.0),
-        )
+    if body.width() <= 0.0 || body.height() <= 0.0 {
+        return;
+    }
+    let blur = SHADOW_BLUR * s;
+    let center = body.center() + Vec2::new(SHADOW_DX * s, SHADOW_DY * s);
+    let radius = 97.0 * s;
+    let half_w = body.width() * 0.5;
+    let half_h = body.height() * 0.5;
+    let field = Rect::from_center_size(center, body.size() + Vec2::splat(blur * 2.0));
+    // A dense grid keeps the falloff smooth at 1x through 2x DPI; vertex alpha
+    // interpolates linearly across each quad.
+    let nx = 56;
+    let ny = 30;
+    let mesh = fill_grid(field, nx, ny, |u, v| {
+        let x = field.left() + field.width() * u;
+        let y = field.top() + field.height() * v;
+        let d = rounded_box_sdf(x, y, center.x, center.y, half_w, half_h, radius);
+        let t = (d / blur).clamp(0.0, 1.0);
+        // Smoothstep fade: 1 at the silhouette edge, 0 at the feather limit.
+        let f = 1.0 - t;
+        let falloff = f * f * (3.0 - 2.0 * f);
+        with_alpha(SHADOW_INK, SHADOW_PEAK * strength * falloff)
     });
     painter.add(Shape::mesh(mesh));
 }
 
-/// Paint the complete bar with its cast shadow. `body` is the slab rect
-/// (use [`body_size`] to keep the 5.72:1 aspect); the shadow feathers outside
-/// `body`, so leave room around it.
+/// Paint the complete clean bar with its single soft cast shadow. `body` is
+/// the slab rect (use [`body_size`] to keep the 5.56:1 aspect); the shadow
+/// feathers outside `body`, so leave room around it.
 pub fn paint(ctx: &Context, painter: &Painter, body: Rect, content: &oled::BarContent) {
-    // Slightly lighter than 1.0 so the in-page float reads clean on the light
-    // studio panels instead of smearing over neighbouring content.
-    paint_inner(ctx, painter, body, content, true, true, 0.48);
+    // Slightly lighter than the floating HUD so the in-page float reads softly
+    // over the light studio panels instead of smearing over its neighbours.
+    paint_inner(ctx, painter, body, content, true, 0.44);
 }
 
-/// Paint the wordmark-free floating HUD bar: same bead-blasted slab, eyelet
-/// and OLED, but the logotype bay is removed and the OLED is anchored to the
-/// right rim. `body` uses [`hud_body_size`]. The cast shadow is a slightly
-/// lighter 0.56 of the reference field so it sits softly over desktop content.
+/// Paint the symmetric floating HUD bar: same slab, two brass jacks and
+/// centered OLED, with one soft cast shadow tuned for desktop compositing.
 pub fn paint_hud(ctx: &Context, painter: &Painter, body: Rect, content: &oled::BarContent) {
-    paint_inner(ctx, painter, body, content, true, false, 0.56);
+    paint_inner(ctx, painter, body, content, true, 0.50);
 }
 
 /// Paint the bar body only (no surrounding cast shadow): used when a window
@@ -163,7 +113,7 @@ pub fn paint_hud(ctx: &Context, painter: &Painter, body: Rect, content: &oled::B
 /// bleeds under the region edge so anti-aliasing never reveals the window
 /// background.
 pub fn paint_shaped(ctx: &Context, painter: &Painter, body: Rect, content: &oled::BarContent) {
-    paint_inner(ctx, painter, body, content, false, true, 1.0);
+    paint_inner(ctx, painter, body, content, false, 1.0);
 }
 
 fn paint_inner(
@@ -172,7 +122,6 @@ fn paint_inner(
     body: Rect,
     content: &oled::BarContent,
     cast_shadow: bool,
-    with_logo: bool,
     shadow_strength: f32,
 ) {
     if body.width() <= 8.0 || body.height() <= 4.0 {
@@ -190,7 +139,7 @@ fn paint_inner(
         se: right_r,
     };
 
-    // 1. Feathered cast shadow behind the slab (or an edge bleed for the
+    // 1. Single soft cast shadow behind the slab (or an edge bleed for the
     // shaped HUD window).
     if cast_shadow {
         paint_shadow(painter, body, s, shadow_strength);
@@ -380,17 +329,12 @@ fn paint_inner(
         10,
     );
 
-    // 7. OLED glass housing, anchored to the right rim (same 29-unit inset as
-    // the reference). On the full bar this lands at BAR_SCREEN_X; on the
-    // wordmark-free HUD slab it slides left to fill the freed bay.
-    let screen_right_pad = (BAR_BODY_W - (BAR_SCREEN_X + BAR_SCREEN_W)) * s;
+    // 7. OLED glass housing, centered between the two symmetric jack caps.
+    let screen_left_pad = BAR_SCREEN_X * s;
     let screen = Rect::from_min_max(
+        Pos2::new(body.left() + screen_left_pad, body.top() + BAR_SCREEN_Y * s),
         Pos2::new(
-            body.right() - screen_right_pad - BAR_SCREEN_W * s,
-            body.top() + BAR_SCREEN_Y * s,
-        ),
-        Pos2::new(
-            body.right() - screen_right_pad,
+            body.left() + screen_left_pad + BAR_SCREEN_W * s,
             body.top() + (BAR_SCREEN_Y + BAR_SCREEN_H) * s,
         ),
     );
@@ -398,28 +342,21 @@ fn paint_inner(
     oled::paint_shell(painter, screen, outer_r, glass, glass_r);
     oled::paint_bar_content(painter, glass, content);
 
-    // 8. Brass eyelet (centred in the left cap on the HUD variant; at the
-    // reference position before the logotype on the full bar).
-    let (eyelet_x, eyelet_y) = if with_logo {
-        (BAR_EYELET_X, BAR_EYELET_Y)
-    } else {
-        (HUD_EYELET_X, HUD_EYELET_Y)
-    };
+    // 8. Brass audio jacks on both caps, mirrored around the OLED.
+    // Left jack centre in the left cap; right jack mirrors it in the right cap.
+    let cap = BAR_SCREEN_X;
+    let jack_x = cap * 0.5;
+    let jack_y = BAR_EYELET_Y;
     eyelet::paint(
         painter,
-        Pos2::new(body.left() + eyelet_x * s, body.top() + eyelet_y * s),
+        Pos2::new(body.left() + jack_x * s, body.top() + jack_y * s),
         BAR_EYELET_R * s,
     );
-
-    // 9. Hollow-outline BERLIVO logotype (full bar only; the floating HUD is
-    // wordmark-free).
-    if with_logo {
-        let logo = Rect::from_min_size(
-            Pos2::new(body.left() + BAR_LOGO_X * s, body.top() + BAR_LOGO_Y * s),
-            Vec2::new(BAR_LOGO_W * s, BAR_LOGO_H * s),
-        );
-        title::paint_title(painter, logo, LOGO_OUTLINE);
-    }
+    eyelet::paint(
+        painter,
+        Pos2::new(body.right() - jack_x * s, body.top() + jack_y * s),
+        BAR_EYELET_R * s,
+    );
 }
 
 /// Clip a band of the slab silhouette: optional x bounds and optional y bounds.

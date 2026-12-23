@@ -82,6 +82,13 @@ fn github_api_base() -> String {
     std::env::var("BERLIVO_UPDATE_API_BASE").unwrap_or_else(|_| "https://api.github.com".into())
 }
 
+fn github_web_base() -> String {
+    std::env::var("BERLIVO_UPDATE_WEB_BASE")
+        .unwrap_or_else(|_| "https://github.com".into())
+        .trim_end_matches('/')
+        .to_owned()
+}
+
 fn client() -> Result<Client> {
     Client::builder()
         .timeout(Duration::from_secs(60))
@@ -168,15 +175,51 @@ pub fn parse_release(value: &serde_json::Value) -> Option<ReleaseInfo> {
 /// Check GitHub Releases for a newer version.
 ///
 /// Stable channel uses `/releases/latest`; Dev also considers prereleases via
-/// `/releases`. Set `BERLIVO_UPDATE_API_BASE` to test against a local server.
+/// `/releases`. Unauthenticated GitHub API requests share a small hourly quota
+/// (60/hour per IP), so a rate-limited or failing API check falls back to the
+/// public release Atom feed (`<web>/<repo>/releases.atom`) plus direct
+/// `releases/download/<tag>/<asset>` URLs, which are not API rate-limited and
+/// still verify downloads against `SHA256SUMS.txt`.
+///
+/// Set `BERLIVO_UPDATE_API_BASE` (and `BERLIVO_UPDATE_WEB_BASE`) to test
+/// against a local server.
 pub fn check_for_update(current_version: &str, settings: &UpdateSettings) -> Result<UpdateInfo> {
     let repo = settings.repo.trim().trim_matches('/');
     if repo.is_empty() || !repo.contains('/') {
         bail!("no GitHub repository configured for updates (set updates.repo to owner/name)");
     }
-    let base = github_api_base();
+    let current = parse_version(current_version).context("current version is not semver")?;
     let client = client()?;
-    let release = match settings.channel {
+    let release = match check_release_api(&client, repo, settings, &current) {
+        Ok(release) => release,
+        Err(api_error) => match check_release_feed(&client, repo, settings, &current) {
+            Ok(release) => release,
+            Err(feed_error) => {
+                return Err(
+                    api_error.context(format!("release feed fallback also failed: {feed_error:#}"))
+                );
+            }
+        },
+    };
+    let latest = parse_version(&release.version)
+        .with_context(|| format!("release tag {} is not semver", release.tag))?;
+    Ok(UpdateInfo {
+        current_version: current.to_string(),
+        latest_version: latest.to_string(),
+        update_available: latest > current,
+        release,
+        checked_at_ms: now_ms(),
+    })
+}
+
+fn check_release_api(
+    client: &Client,
+    repo: &str,
+    settings: &UpdateSettings,
+    current: &Version,
+) -> Result<ReleaseInfo> {
+    let base = github_api_base();
+    match settings.channel {
         crate::settings::UpdateChannel::Stable => {
             let url = format!("{base}/repos/{repo}/releases/latest");
             let response = client
@@ -188,10 +231,10 @@ pub fn check_for_update(current_version: &str, settings: &UpdateSettings) -> Res
                 bail!("repository {repo} has no published GitHub Releases yet");
             }
             if !response.status().is_success() {
-                bail!("GitHub returned HTTP {}", response.status().as_u16());
+                bail!("{}", github_http_error(&response));
             }
             let json: serde_json::Value = response.json().context("parsing GitHub release JSON")?;
-            parse_release(&json).context("GitHub release JSON is missing tag_name")?
+            parse_release(&json).context("GitHub release JSON is missing tag_name")
         }
         crate::settings::UpdateChannel::Dev => {
             let url = format!("{base}/repos/{repo}/releases?per_page=10");
@@ -201,12 +244,10 @@ pub fn check_for_update(current_version: &str, settings: &UpdateSettings) -> Res
                 .send()
                 .with_context(|| format!("checking {url}"))?;
             if !response.status().is_success() {
-                bail!("GitHub returned HTTP {}", response.status().as_u16());
+                bail!("{}", github_http_error(&response));
             }
             let json: Vec<serde_json::Value> =
                 response.json().context("parsing GitHub releases JSON")?;
-            let current =
-                parse_version(current_version).context("current version is not semver")?;
             json.iter()
                 .filter(|r| {
                     !r.get("draft")
@@ -214,22 +255,260 @@ pub fn check_for_update(current_version: &str, settings: &UpdateSettings) -> Res
                         .unwrap_or(false)
                 })
                 .filter_map(parse_release)
-                .filter(|r| parse_version(&r.version).is_some_and(|v| v > current))
+                .filter(|r| parse_version(&r.version).is_some_and(|v| v > *current))
                 .max_by_key(|r| parse_version(&r.version))
                 .or_else(|| json.iter().find_map(parse_release))
-                .context("repository has no GitHub Releases yet")?
+                .context("repository has no GitHub Releases yet")
         }
+    }
+}
+
+fn github_http_error(response: &reqwest::blocking::Response) -> String {
+    let status = response.status();
+    if status.as_u16() == 403 || status.as_u16() == 429 {
+        let remaining = response
+            .headers()
+            .get("x-ratelimit-remaining")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().parse::<u32>().ok());
+        let retry_after = response
+            .headers()
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().parse::<u64>().ok());
+        if remaining == Some(0) {
+            return format!(
+                "GitHub API rate limit reached (HTTP {}); try again{}",
+                status.as_u16(),
+                retry_after
+                    .map(|s| format!(" in {} min", s.div_ceil(60)))
+                    .unwrap_or_default()
+            );
+        }
+        if let Some(seconds) = retry_after {
+            return format!(
+                "GitHub API is temporarily limited (HTTP {}); try again in {} min",
+                status.as_u16(),
+                seconds.div_ceil(60)
+            );
+        }
+    }
+    format!("GitHub returned HTTP {}", status.as_u16())
+}
+
+/// Fallback used when the GitHub API is rate-limited or unavailable: read the
+/// public Atom release feed and construct the stable asset URLs from the tag.
+fn check_release_feed(
+    client: &Client,
+    repo: &str,
+    settings: &UpdateSettings,
+    current: &Version,
+) -> Result<ReleaseInfo> {
+    let web = github_web_base();
+    let url = format!("{web}/{repo}/releases.atom");
+    let response = client
+        .get(&url)
+        .header("Accept", "application/atom+xml")
+        .send()
+        .with_context(|| format!("checking {url}"))?;
+    if !response.status().is_success() {
+        bail!("release feed returned HTTP {}", response.status().as_u16());
+    }
+    let feed = response.text().context("reading release feed")?;
+    let releases = parse_atom_releases(&feed, repo, &web);
+    let chosen = match settings.channel {
+        crate::settings::UpdateChannel::Stable => releases
+            .iter()
+            .find(|r| parse_version(&r.version).is_some_and(|v| v.pre.is_empty()))
+            .cloned()
+            .context("repository has no stable GitHub Releases yet")?,
+        crate::settings::UpdateChannel::Dev => releases
+            .iter()
+            .filter(|r| parse_version(&r.version).is_some_and(|v| v > *current))
+            .max_by_key(|r| parse_version(&r.version))
+            .or_else(|| releases.first())
+            .cloned()
+            .context("repository has no GitHub Releases yet")?,
     };
-    let current = parse_version(current_version).context("current version is not semver")?;
-    let latest = parse_version(&release.version)
-        .with_context(|| format!("release tag {} is not semver", release.tag))?;
-    Ok(UpdateInfo {
-        current_version: current.to_string(),
-        latest_version: latest.to_string(),
-        update_available: latest > current,
-        release,
-        checked_at_ms: now_ms(),
-    })
+    Ok(chosen)
+}
+
+/// Parse the entries of `https://github.com/<owner>/<repo>/releases.atom` into
+/// release records with direct download URLs for the known update assets.
+pub fn parse_atom_releases(feed: &str, repo: &str, web_base: &str) -> Vec<ReleaseInfo> {
+    let web = web_base.trim_end_matches('/');
+    let mut releases = Vec::new();
+    let mut rest = feed;
+    while let Some(start) = rest.find("<entry>") {
+        let body = &rest[start + "<entry>".len()..];
+        let Some(end) = body.find("</entry>") else {
+            break;
+        };
+        let entry = &body[..end];
+        rest = &body[end + "</entry>".len()..];
+        let Some(href) = atom_link(entry) else {
+            continue;
+        };
+        let Some(tag) = href.rsplit("/releases/tag/").next() else {
+            continue;
+        };
+        let tag = xml_unescape(tag.trim());
+        if tag.is_empty() || tag == href {
+            continue;
+        }
+        let version = tag.trim_start_matches(['v', 'V']).to_owned();
+        let notes = atom_tag(entry, "content")
+            .map(|html| html_unescape(&html))
+            .map(|html| html_to_text(&html))
+            .unwrap_or_default();
+        let assets = [ASSET_APP, ASSET_CLI, ASSET_CHECKSUMS]
+            .into_iter()
+            .map(|name| ReleaseAsset {
+                name: name.to_owned(),
+                url: format!("{web}/{repo}/releases/download/{tag}/{name}"),
+                size: 0,
+                digest_sha256: None,
+            })
+            .collect();
+        releases.push(ReleaseInfo {
+            version,
+            name: atom_tag(entry, "title").unwrap_or_else(|| tag.clone()),
+            notes,
+            html_url: href,
+            published_at: atom_tag(entry, "updated").unwrap_or_default(),
+            prerelease: false,
+            tag,
+            assets,
+        });
+    }
+    releases
+}
+
+fn atom_tag(entry: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}");
+    let start = entry.find(&open)?;
+    let after = &entry[start..];
+    let open_end = after.find('>')? + 1;
+    let content = &after[open_end..];
+    let close = format!("</{tag}>");
+    let end = content.find(&close)?;
+    Some(xml_unescape(content[..end].trim()))
+}
+
+fn atom_link(entry: &str) -> Option<String> {
+    let mut rest = entry;
+    while let Some(start) = rest.find("<link") {
+        let after = &rest[start..];
+        let tag_end = after.find('>')?;
+        let tag = &after[..tag_end];
+        if !tag.contains("rel=\"alternate\"") {
+            rest = &after[tag_end + 1..];
+            continue;
+        }
+        let href_pos = tag.find("href=\"")?;
+        let value = &tag[href_pos + "href=\"".len()..];
+        let quote = value.find('"')?;
+        return Some(xml_unescape(&value[..quote]));
+    }
+    None
+}
+
+fn xml_unescape(text: &str) -> String {
+    text.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
+}
+
+fn html_unescape(text: &str) -> String {
+    let decoded = xml_unescape(text)
+        .replace("&#x27;", "'")
+        .replace("&#x2F;", "/")
+        .replace("&nbsp;", " ");
+    let mut out = String::with_capacity(decoded.len());
+    let mut chars = decoded.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '&' {
+            let mut entity = String::from("&");
+            while let Some(&next) = chars.peek() {
+                if next == ';' {
+                    chars.next();
+                    break;
+                }
+                if entity.len() > 10 || !(next.is_ascii_alphanumeric() || next == '#') {
+                    break;
+                }
+                entity.push(next);
+                chars.next();
+            }
+            if let Some(hex) = entity
+                .strip_prefix("&#x")
+                .or_else(|| entity.strip_prefix("&#X"))
+            {
+                if let Ok(code) = u32::from_str_radix(hex, 16) {
+                    if let Some(ch) = char::from_u32(code) {
+                        out.push(ch);
+                        continue;
+                    }
+                }
+            } else if let Some(dec) = entity.strip_prefix("&#") {
+                if let Ok(code) = dec.parse::<u32>() {
+                    if let Some(ch) = char::from_u32(code) {
+                        out.push(ch);
+                        continue;
+                    }
+                }
+            }
+            out.push_str(&entity);
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Turn a release-note HTML fragment into readable plain text.
+fn html_to_text(html: &str) -> String {
+    let mut out = String::new();
+    let mut tag = String::new();
+    let mut in_tag = false;
+    for c in html.chars() {
+        if in_tag {
+            if c == '>' {
+                in_tag = false;
+                let name = tag
+                    .trim_start_matches('/')
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("")
+                    .trim_end_matches('/')
+                    .to_ascii_lowercase();
+                if matches!(
+                    name.as_str(),
+                    "li" | "p" | "h1" | "h2" | "h3" | "h4" | "ul" | "ol" | "br" | "div"
+                ) {
+                    out.push('\n');
+                }
+                tag.clear();
+            } else {
+                tag.push(c);
+            }
+        } else if c == '<' {
+            in_tag = true;
+        } else {
+            out.push(c);
+        }
+    }
+    let mut lines = Vec::new();
+    for line in out.lines() {
+        let line = line.trim();
+        if !line.is_empty() {
+            lines.push(line.to_owned());
+        }
+    }
+    lines.join("\n")
 }
 
 /// Parse a `SHA256SUMS.txt` file (`<hex>  <filename>` or `<hex> *<filename>`).
@@ -560,6 +839,51 @@ mod tests {
             release.assets[0].digest_sha256.as_deref().map(|s| &s[..4]),
             Some("aaaa")
         );
+    }
+
+    #[test]
+    fn parses_atom_release_feed_into_downloadable_release() {
+        let feed = r#"<?xml version="1.0"?>
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <entry>
+            <id>tag:github.com,2008:Repository/1/v0.4.0</id>
+            <updated>2027-01-02T03:04:05Z</updated>
+            <link rel="alternate" type="text/html" href="https://github.com/berliandro/berlivo/releases/tag/v0.4.0"/>
+            <title>Berlivo 0.4.0</title>
+            <content type="html">&lt;p&gt;Faster&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Fixed &amp;amp; smooth&lt;/li&gt;&lt;li&gt;Library&lt;/li&gt;&lt;/ul&gt;</content>
+          </entry>
+          <entry>
+            <id>tag:github.com,2008:Repository/1/v0.3.0</id>
+            <updated>2026-12-23T01:40:15Z</updated>
+            <link rel="alternate" type="text/html" href="https://github.com/berliandro/berlivo/releases/tag/v0.3.0"/>
+            <title>Berlivo 0.3.0</title>
+            <content type="html">&lt;p&gt;Hardware UI&lt;/p&gt;</content>
+          </entry>
+        </feed>"#;
+        let releases = parse_atom_releases(feed, "berliandro/berlivo", "https://github.com/");
+        assert_eq!(releases.len(), 2);
+        assert_eq!(releases[0].tag, "v0.4.0");
+        assert_eq!(releases[0].version, "0.4.0");
+        assert_eq!(releases[0].name, "Berlivo 0.4.0");
+        assert_eq!(
+            releases[0].notes, "Faster\nFixed & smooth\nLibrary",
+            "notes: {:?}",
+            releases[0].notes
+        );
+        assert_eq!(
+            releases[0].html_url,
+            "https://github.com/berliandro/berlivo/releases/tag/v0.4.0"
+        );
+        let app = releases[0]
+            .assets
+            .iter()
+            .find(|a| a.name == ASSET_APP)
+            .expect("app asset");
+        assert_eq!(
+            app.url,
+            "https://github.com/berliandro/berlivo/releases/download/v0.4.0/berlivo-app.exe"
+        );
+        assert!(releases[0].assets.iter().any(|a| a.name == ASSET_CHECKSUMS));
     }
 
     #[test]

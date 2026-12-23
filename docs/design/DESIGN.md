@@ -4,9 +4,10 @@ Authoritative visual specification for the Berlivo desktop app and its floating 
 truth lives in `PRODUCT.md`; this file owns the look, the type, the foundation and the component
 contract.
 
-Source of truth for values: `apps/berlivo-app/src/app/hardware/tokens.rs`. Reusable primitives
-live in `apps/berlivo-app/src/app/hardware/` and are re-exported through `theme.rs` +
-`views/common.rs`. Embedded typefaces and icons live under `apps/berlivo-app/assets/`.
+Source of truth for values: `crates/berlivo-hardware/src/tokens.rs`. Reusable primitives
+live in the `crates/berlivo-hardware/` library crate and are re-exported to the app as
+`app::hardware` (`theme.rs` + `views/common.rs`). Embedded typefaces and icons live under
+`apps/berlivo-app/assets/`.
 
 Mode: **Operate** (desktop workstation). Scanability, consistency and the real usage scene lead.
 
@@ -38,18 +39,20 @@ strokes at runtime.
 
 > **The clean bar surface has ZERO buttons, ZERO icons, ZERO knobs and ZERO sliders.**
 
-The bar is a pure display object. Its surface shows only: aluminum slab + frame + grain, brass
-eyelet, optional solid `BERLIVO` wordmark (in-app Dictate hero bar only; the floating HUD is
-wordmark-free), OLED glass + soft gloss, waveform + centre line, record dot + glow, mono readout,
-cast shadow. The old multi-colour OLED strip is retired. Interaction belongs to the app around
-the bar (global hotkeys; focused-HUD Enter/Space/Esc transport).
+The bar is a pure display object. Its surface shows only: aluminum slab + frame + grain, **two
+mirrored brass audio jacks** (one per cap, symmetric around the screen), centered OLED glass +
+soft gloss, waveform + centre line, record dot + glow, mono readout, and **one soft cast shadow
+from the whole silhouette**. The `BERLIVO` wordmark was removed from the bar (both the floating
+HUD and the in-app hero bar) so the lockup is symmetric. The old multi-colour OLED strip is
+retired. Interaction belongs to the app around the bar (global hotkeys; focused-HUD
+Enter/Space/Esc transport).
 
 ### Allowed component set per surface
 
 | Surface | Allowed | Forbidden |
 | --- | --- | --- |
-| **Clean bar surface** (HUD, Dictate hero) | aluminum slab + frame + grain, brass eyelet, solid `BERLIVO` wordmark (in-app hero only), OLED glass + soft gloss + subtle glass rim highlight, waveform + centre line, record dot + glow, Space Mono readout, cast shadow | **zero buttons, zero icons, zero knobs, zero sliders**, colour strip, menus, toggles, chips, emoji, extra text, bright outline stacks |
-| **Control deck** (Dictate deck; hardware controls anywhere) | large matte-aluminum rotary knob + radial dial, small matte dark trim knob, flat recessed sliders with flat graphite thumbs, flat graphite keys, flat record-red primary key, indicator dots, OLED readouts, flat hairline seams, brass eyelet | stacked bevel rings, bottom lips, heavy contact shadows, glossy chrome knobs, accent-filled toggle tracks |
+| **Clean bar surface** (HUD, Dictate hero) | aluminum slab + frame + grain, two mirrored brass audio jacks, centered OLED glass + soft gloss + subtle glass rim highlight, waveform + centre line, record dot + glow, Space Mono readout, one soft whole-shape cast shadow | **zero buttons, zero icons, zero knobs, zero sliders, zero wordmark**, colour strip, menus, toggles, chips, emoji, extra text, bright outline stacks |
+| **Control deck** (Dictate deck; hardware controls anywhere) | vertical adjustable fader (INPUT SENSITIVITY), small matte dark trim knob, flat recessed sliders with flat graphite thumbs, flat graphite keys, flat record-red primary key, indicator dots, OLED readouts, flat hairline seams, brass audio jacks | stacked bevel rings, bottom lips, heavy contact shadows, glossy chrome knobs, accent-filled toggle tracks |
 | **App chrome** (rail, header, lists, settings, cards) | quiet studio gradient, flat aluminum cards/slabs (tone + grain + hairline), flat darker wells, graphite micro-keys, Space Grotesk labels, Space Mono captions, Lucide icons, single accent `#fa4635` | embossed/gradient cards, inner-shadow wells, drop-shadowed white cards, purple/blue gradients, multi-accent palettes, icon packs mixed together |
 
 ---
@@ -117,7 +120,7 @@ bundled faces remain as glyph fallbacks.
 
 ---
 
-## 3. Foundation materials (`hardware/materials.rs`, `hardware/paint.rs`)
+## 3. Foundation materials (`berlivo-hardware`: `materials.rs`, `paint.rs`)
 
 - **Studio backdrop (`studio_background`)**: horizontal `#c5c8cb → #cfd1d4 → #d2d4d7`, subtle top
   wash, bottom 5.5% shade, bottom-left vignette, top-right glint. Painted per panel and clipped so
@@ -137,8 +140,16 @@ bundled faces remain as glyph fallbacks.
   reflection band + one dark 1px border. `key_reflections` is a gentle sheen toward the right
   edge (max alpha ~0.12–0.17 on graphite, ~0.15–0.20 on record red); no bevel rings, bottom lips
   or contact shadows. Focus uses a 1px inner cream ring.
-- **Knobs / eyelet / lamps**: kept as reference hardware objects — matte aluminum knob with
-  radial dial and grain, matte dark trim knob with knurled ring, brass eyelet, tiny LED dots.
+- **Fader / trim knob / lamps**: INPUT SENSITIVITY is a vertical fader (silver capsule track,
+  dark slot, graphite thumb with grip lines, major/minor tick ladders both sides and numeric
+  labels from `FaderConfig`). The small TONE VOLUME control keeps the matte dark trim knob with
+  knurled ring. Brass audio jacks and tiny LED dots stay as reference hardware objects.
+- **Reusable component library**: the whole hardware kit lives in the workspace crate
+  `crates/berlivo-hardware` (`berlivo-hardware`) and is re-exported by the app as
+  `app::hardware`. Components are parameterised: `FaderConfig` (height, track width, thumb
+  height, min/max, step, major/minor ticks, labels, suffix), `ToggleConfig` (width, height,
+  inset), `SegmentedConfig` (width, height, font size, binary toggle), plus rect-driven
+  `bar`/`oled`/`eyelet`/`key`/`knob`/`slider`. See `crates/berlivo-hardware/README.md`.
 - **Procedural grain**: 128×128 texture generated once per egui context and cached. No raster
   assets ship in the repo.
 
@@ -148,17 +159,18 @@ bundled faces remain as glyph fallbacks.
 
 | Component | Module | Notes |
 | --- | --- | --- |
-| **Clean bar** | `hardware/bar.rs` | `bar::paint` (full reference bar with solid wordmark, in-page hero) and `bar::paint_hud` (wordmark-free shorter HUD slab). No control slots. OLED content scales with the glass (no minimum floor) so shorter slabs stay complete. Right rim uses one soft satin sheen; no hard white specular line or corner arc. |
+| **Clean bar** | `berlivo-hardware::bar` | Symmetric slab: two mirrored brass audio jacks, centered OLED, no wordmark. `bar::paint` (in-page hero) and `bar::paint_hud` (floating HUD) differ only in shadow strength. Body aspect 5.556:1 (`body_size` / `hud_body_size`); `shadow_extents(height)` reports reserved shadow reach. One soft cast shadow is a single rounded-box SDF field (no separate band/cavity/drop). No control slots. Right rim uses one soft satin sheen; no hard white specular line or corner arc. |
 | **OLED** | `hardware/oled.rs` | 48-bar waveform + glow, centre line, record/off/busy lamp, Space Mono readout, soft diagonal gloss wash (11% plateau). Reflection is one quiet rim highlight on the glass's lit right corners (top 42%, bottom 20%); no bright arcs on the outer housing. Without the retired colour strip the waveform and centre line span the full glass width (up to 28·k pitch, 38·k right margin). `paint_mini_glass` + `paint_wave_bars` for mini meters; `paint_glass_readout` for the rail route plate. |
-| **Brass eyelet** | `hardware/eyelet.rs` | 120-unit kit geometry scaled by `outer_radius / 52`. |
+| **Brass audio jacks** | `berlivo-hardware::eyelet` | 120-unit kit geometry scaled by `outer_radius / 52`; painted on both bar caps and as the rail route mark. |
 | **Indicator lamp** | `hardware/lamp.rs` | Lit: small radial halo + core; unlit: matte lens. Inline status chips use a flat solid 3px dot. |
 | **Keys / buttons** | `hardware/key.rs`, `common::button` | Flat Graphite / Record / Danger keys; `primary_button`, `secondary_button`, `danger_button`, `ghost_button` (quiet flat wash). |
 | **Chips** | `common::hardware_chip` | Selected = flat graphite pill; unselected = flat well plate. |
-| **Toggles** | `theme::toggle` | Flat monochrome capsule: OFF = well track + graphite thumb; ON = graphite track + light aluminum thumb. No accent track/dot. |
-| **Segmented selector** | `theme::segmented` | Flat well track with the selected segment as a flat graphite pill (subtle right sheen). |
-| **Sliders** | `hardware/slider.rs` | Horizontal settings slider: flat recessed capsule track + thin centre line + flat graphite pill thumb; drag / click / arrows / Home/End. |
-| **Large knob** | `hardware/knob.rs` | `knob::large(ui, &mut value, diameter, show_dial)`; matte aluminum disc + grain, raised ridge aligned to the 1..40 dial, matte trough/highlight, ticks and numerals. |
-| **Trim knob** | `hardware/knob.rs` | `knob::trim(ui, &mut value, radius)`; matte dark cap, knurl band, pointer and dot ring. |
+| **Toggles** | `berlivo-hardware::toggle` (`theme::toggle` wrapper) | Flat monochrome capsule: OFF = well track + graphite thumb; ON = graphite track + light aluminum thumb; `ToggleConfig` sets width/height/thumb inset. Click or Space/Enter flips. |
+| **Segmented selector** | `berlivo-hardware::segmented` (`theme::segmented` wrapper) | Flat well track with the selected segment as a flat graphite pill. Two-option controls read as a toggle: clicking anywhere, including the active half, switches to the other option (`binary_toggle` can disable this). |
+| **Sliders** | `berlivo-hardware::slider` | Horizontal settings slider: flat recessed capsule track + thin centre line + flat graphite pill thumb; drag / click / arrows / Home/End. Vertical deck slider retains the kit groove/thumb. |
+| **Fader (INPUT SENSITIVITY)** | `berlivo-hardware::fader` | `fader::vertical(ui, &mut value, &FaderConfig)`; fully adjustable height, track width, thumb height, range, step, major/minor ticks, numeric labels and suffix. Silver capsule, dark recessed slot, graphite thumb with grip lines, ticks both sides. Drag/click + arrows/PageUp/PageDown/Home/End. |
+| **Large rotary knob (library)** | `berlivo-hardware::knob` | `knob::large(ui, &mut value, diameter, show_dial)` remains available in the library: matte aluminum disc + grain, raised ridge aligned to the 1..40 dial, ticks and numerals. Not used on the Dictate deck anymore. |
+| **Trim knob** | `berlivo-hardware::knob` | `knob::trim(ui, &mut value, radius)`; matte dark cap, knurl band, pointer and dot ring (TONE VOLUME). |
 | **Keycap** | `theme::keycap` | Flat graphite chip with Space Mono legend. |
 | **Panels / seams** | `hardware/panel.rs`, `common::card` | Flat shadowless aluminum cards radius 24, padding 16; single-line seams. |
 | **Icons** | `icons.rs` | Lucide SVG files parsed at first use and cached. Pane mapping: mic, rotate-ccw-clock, book-open, sliders-horizontal, users, camera, cpu, flask-conical, settings, info; actions: copy, trash, chevron-down, arrow-up, arrow-down, refresh-cw; record dot. |
@@ -177,13 +189,15 @@ bundled faces remain as glyph fallbacks.
 `views/hud.rs` presents the clean bar with real per-pixel desktop transparency, including the
 feathered `#050607` cast shadow, floating over any app.
 
-**Wordmark-free, shorter bar.** The floating HUD drops the logotype bay: slab = eyelet cap +
-right-anchored OLED + right rim (`HUD_BODY_W = 2052.5` reference units). Default surface
-**416×152** logical points with body **350.7×72** at `(54, 6)`; classic compact surface **304×108**
-with body **253.3×52** at `(40, 4)`. Margins contain the full shadow field (left band 288s,
-bottom drop 392s, right 40s, top 10s), so the feather fades to alpha 0 on all four bitmap edges.
-Shadow strength: HUD 0.56, in-app hero bar 0.48 of the reference field (soft floating shadow).
-The colour strip is not drawn on any bar.
+**Symmetric, wordmark-free bar.** The bar (both the floating HUD and the in-app hero bar) drops
+the logotype bay: slab = left jack cap + centered OLED + right jack cap, mirrored exactly
+(`BAR_BODY_W = 2341.5` reference units, aspect 5.556:1). Default HUD surface **480×146** logical
+points with body **400.1×72** at `(40, 28)`; classic compact surface **352×108** with body
+**288.9×52** at `(32, 20)`. One shadow is painted for the whole slab as a single rounded-box SDF
+field: blur `130s`, offset `(-8s, +20s)` (soft, slightly lower-left), peak alpha `0.62 × strength`
+with a smoothstep falloff. Strength: HUD 0.50, in-app hero bar 0.44. Margins contain the full
+shadow extents, so the feather fades to alpha 0 on all four bitmap edges (verified via
+`BERLIVO_HUD_DUMP=1`). The colour strip is not drawn on any bar.
 
 **Same-frame compositing — no readback latency.**
 
@@ -240,16 +254,23 @@ tokens joined with `-`.
 - **Main scrolling area**: fills to the bottom edge of the window (bottom page margin 0); panes
   keep 24 px bottom spacing inside their scroll content.
 - **Dictate (control deck)**: aluminum card with two columns (≥ 840 px) separated by a vertical
-  seam. Left: deck header (state lamp + state + provider/model), headline + subline, **clean
-  Berlivo bar** (solid wordmark, no colour strip), transport keys, OUTPUT segmented switch,
-  shortcut keycap legend, trim `TONE VOLUME` knob, live-words OLED well. Right: route primary,
-  large matte-aluminum `INPUT SENSITIVITY` knob + dial, fallback chain, language selector, smart
-  code-switching toggle, vocabulary note. Below: call banner, stats strip, scratchpad card,
+  seam. Left: deck header (state lamp + state + provider/model), headline + subline, **symmetric
+  clean Berlivo bar** (two jacks, centered OLED, no wordmark, no colour strip), transport keys,
+  OUTPUT segmented switch (two-option switch: clicking either half toggles Clean/RAW), shortcut
+  keycap legend, trim `TONE VOLUME` knob, live-words OLED well. Right: route primary, vertical
+  `INPUT SENSITIVITY` fader + tick ladder + numeric readout, fallback chain, language selector,
+  smart code-switching toggle, vocabulary note. Below: call banner, stats strip, scratchpad card,
   recent dictations, last transcript card.
 - **History / Vocabulary / Modes / Meetings / Capture / Models / Labs / Settings / About**:
   flat aluminum cards, flat wells, single-line seams, flat graphite keys/toggles/segmented
   switches, Lucide icons, record-red only for the single primary action (and selected model
-  hairline / focus).
+  hairline / focus). Vocabulary rows use a fixed three-column grid (term | misheard spellings |
+  remove action) with a boxless ghost trash icon in a fixed right column; hovering reveals a
+  quiet well. Rule: primary actions stay filled/record-red, secondary outlined, while repetitive
+  row-level actions are plain/ghost (Maersk/Carbon/ICS guidance: repetitive table-row actions
+  stay low-emphasis, with one primary per action group).
+- **Rail brand lockup**: the `BERLIVO` wordmark and `CLOUD VOICE HARNESS` tagline share the same
+  left edge (wordmark painted flush with `title::paint_title_at`, no fixed-width centering box).
 - **Overlays**: command palette and onboarding are flat floating aluminum cards (radius 24) with
   soft feathered shadows over a dark scrim. Onboarding header shows the solid wordmark + title +
   step counter; step 0 uses a strict grid: fixed 28 px number column (`01` in Space Mono Bold,
@@ -281,43 +302,56 @@ apps/berlivo-app/
     platform.rs     // layered HUD upload/key dispatch, rounded corners, DWM, clipboard, tones...
     src/app/
       icons.rs      // Lucide SVG parser + cached vector paths; Icon enum, pane_icon
-      theme.rs      // token facade, painted controls (tabs, toggle, keycap, segmented, slider)
-      app.rs        // app state, commands, HUD model
-      hardware/
-        tokens.rs       // flat surface + graphite/record key tokens, radii, spacing, bar metrics
-        paint.rs        // gradients, clipping, radial/ring meshes, arcs, grain texture
-        materials.rs    // studio backdrop, flat cards, flat wells, single-line seams, flat keys, shadows
-        typography.rs   // embedded Space Grotesk + Space Mono, label/mono helpers, brand face
-        title.rs        // solid BERLIVO wordmark in Space Grotesk Bold
-        eyelet.rs       // brass eyelet
-        lamp.rs         // indicator lamp
-        oled.rs         // OLED shell, gloss, clean reflection, bar content (no strip), mini meters
-        bar.rs          // clean bar surface (full + wordmark-free HUD) + cast shadow
-        key.rs          // flat graphite / record-red / danger keys
-        knob.rs         // large matte aluminum knob + dial, matte dark trim knob
-        slider.rs       // flat horizontal settings slider (+ vertical kit slider)
-        panel.rs        // panel & well helpers, seams
+      theme.rs      // app facade over berlivo-hardware + app-specific controls (icon_button, keycap)
+      app.rs        // app state, commands, HUD model; re-exports berlivo_hardware as hardware
       views/
         shell.rs        // studio backdrop, custom title bar, rail, header, palette, onboarding, toast
-        hud.rs          // wordmark-free HUD model/geometry + upload
+        hud.rs          // symmetric HUD model/geometry + upload
         hud_soft.rs     // same-frame CPU rasteriser for the HUD
-        common.rs       // card, flat buttons, chips, fields, status chip, progress bar, mini meter
-        dictate.rs      // control deck
+        common.rs       // card, flat buttons, ghost icon buttons, chips, fields, progress, mini meter
+        dictate.rs      // control deck (symmetric bar, OUTPUT switch, INPUT SENSITIVITY fader)
         *.rs            // History, Vocabulary, Modes, Meetings, Capture, Models, Labs, Settings, About
+crates/berlivo-hardware/   // reusable egui component library (workspace crate, README inside)
+  src/
+    tokens.rs       // flat surface + graphite/record key tokens, radii, spacing, symmetric bar metrics
+    paint.rs        // gradients, clipping, radial/ring meshes, arcs, grain texture
+    materials.rs    // studio backdrop, flat cards, flat wells, single-line seams, flat keys
+    typography.rs   // embedded Space Grotesk + Space Mono, label/mono helpers, brand face
+    title.rs        // solid BERLIVO wordmark in Space Grotesk Bold (paint_title_at flush helper)
+    eyelet.rs       // brass audio jack / eyelet
+    lamp.rs         // indicator lamp
+    oled.rs         // OLED shell, gloss, clean reflection, bar content (no strip), mini meters
+    bar.rs          // symmetric clean bar + single soft whole-shape shadow (SDF field)
+    key.rs          // flat graphite / record-red / danger keys
+    knob.rs         // large matte aluminum knob + dial, matte dark trim knob
+    fader.rs        // adjustable vertical fader (FaderConfig + vertical)
+    slider.rs       // flat horizontal settings slider (+ vertical kit slider)
+    toggle.rs       // adjustable flat capsule toggle (ToggleConfig + toggle)
+    segmented.rs    // adjustable segmented selector / binary toggle (SegmentedConfig)
+    panel.rs        // panel & well helpers, seams
+crates/berlivo-core/       // updates.rs: API check + Atom-feed/rate-limit fallback
 ```
 
-No new crates; `Cargo.toml` / `Cargo.lock` are untouched. No raster assets and no
-`include_bytes!()` images. Fonts (SIL OFL 1.1) and Lucide SVG icons (ISC) are embedded as text /
-font bytes with their licence files.
+No new external crates; the only workspace change is the internal `berlivo-hardware` library
+crate added to `Cargo.toml` / `Cargo.lock`. No raster assets and no `include_bytes!()` images.
+Fonts (SIL OFL 1.1) and Lucide SVG icons (ISC) are embedded as text / font bytes with their
+licence files.
 
 ---
 
 ## 9. Verification checklist
 
-- [x] Clean bar surfaces (HUD, hero) show only the allowed set — zero buttons/icons/knobs/sliders;
-      OLED colour strip removed everywhere; waveform + centre line use the full glass width.
-- [x] Floating HUD is wordmark-free and shorter (72 px default / 52 px classic body); shadow alpha
-      is 0 on all four bitmap borders; HUD shadow 0.56, hero bar 0.48.
+- [x] Clean bar surfaces (HUD, hero) show only the allowed set — zero buttons/icons/knobs/sliders
+      and zero wordmark; two mirrored brass audio jacks; centered OLED; colour strip removed
+      everywhere; waveform + centre line use the full glass width.
+- [x] Floating HUD is symmetric (400.1×72 default / 288.9×52 classic body); one soft whole-shape
+      shadow (single rounded-box SDF, no corner cavity/band seams) with alpha 0 on all four
+      bitmap borders (verified via `BERLIVO_HUD_DUMP`: 720×219, edges 0, bbox 25..691 × 14..188).
+- [x] INPUT SENSITIVITY uses the adjustable vertical fader (height 168, track 34, thumb 54,
+      0–100% step 1%, 5 major ticks × 4 minor, numeric labels); OUTPUT Clean/RAW toggles when
+      either half is clicked; About update check falls back to the Atom release feed when the
+      GitHub API returns 403 rate-limit; vocabulary rows align ghost remove actions in a fixed
+      right column; rail wordmark/tagline share a left edge.
 - [x] Light reflection cleaned: bar right rim uses one soft satin sheen (no white specular line
       or corner arc); OLED keeps the soft gloss wash (11%) plus one quiet glass rim highlight;
       keys/pills/thumbs carry only a soft right-side sheen.

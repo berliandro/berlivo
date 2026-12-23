@@ -21,10 +21,19 @@
 //! - [`key`]: graphite / record-red hardware keys
 //! - [`slider`]: recessed sliders with graphite pill thumbs
 //! - [`knob`]: large matte-aluminum knob + radial dial, small matte trim knob
+//! - [`fader`]: fully adjustable vertical fader (length, width, range, ticks, labels)
+//! - [`toggle`]: adjustable flat capsule toggle switch
+//! - [`segmented`]: adjustable segmented selector / binary toggle
 //! - [`panel`]: aluminum panels, recessed modules, seams
+//!
+//! Every widget is a plain egui function that takes a rect or allocates its
+//! own size, so the consuming app (or another crate) can reuse, resize and
+//! re-theme these components without touching app state. See `README.md` in
+//! the crate root for a short component tour.
 
 pub mod bar;
 pub mod eyelet;
+pub mod fader;
 pub mod key;
 pub mod knob;
 pub mod lamp;
@@ -32,8 +41,10 @@ pub mod materials;
 pub mod oled;
 pub mod paint;
 pub mod panel;
+pub mod segmented;
 pub mod slider;
 pub mod title;
+pub mod toggle;
 pub mod tokens;
 pub mod typography;
 
@@ -47,7 +58,7 @@ pub use oled::{BarContent, BarWave, ScreenLamp};
 #[cfg(test)]
 mod tests {
     use super::*;
-    use eframe::egui::{Color32, CornerRadius, Pos2, Rect, Vec2};
+    use egui::{Color32, CornerRadius, Pos2, Rect, Vec2};
 
     #[test]
     fn alpha_is_premultiplied_in_gamma_space() {
@@ -171,45 +182,46 @@ mod tests {
     }
 
     #[test]
-    fn bar_keeps_reference_aspect_at_hud_and_classic_sizes() {
+    fn bar_keeps_symmetric_aspect_at_hero_and_hud_sizes() {
+        // Symmetric slab: 2341.5 x 421.4 reference units = 5.556:1.
         let size = bar::body_size(84.0);
-        assert!((size.x / size.y - 5.7166).abs() < 0.01);
-        assert!((size.x - 480.2).abs() < 0.5);
-        // HUD viewport is 480 x 84 (logical): the bar body fits it.
-        assert!(size.x <= 480.5 && size.y <= 84.5);
+        assert!((size.x / size.y - 5.5565).abs() < 0.01);
+        assert!((size.x - 466.75).abs() < 0.5);
         let classic = bar::body_size(60.0);
-        assert!((classic.x - 343.0).abs() < 0.5);
-        assert!(classic.x <= 344.5 && classic.y <= 60.5);
+        assert!((classic.x - 333.4).abs() < 0.5);
         // Left/right silhouette radii scale with height (86 / 108 at 421.4).
         let s = 84.0 / tokens::BAR_BODY_H;
         assert!((86.0 * s - 17.14).abs() < 0.1);
         assert!((108.0 * s - 21.53).abs() < 0.1);
+        // The HUD and hero bar are the same symmetric geometry.
+        let hud = bar::hud_body_size(72.0);
+        assert!((hud.x / hud.y - bar::BAR_ASPECT).abs() < 1e-4);
+        assert!((hud.x - 400.07).abs() < 0.5);
     }
 
     #[test]
-    fn hud_bar_is_shorter_wordmark_free_and_shadow_fits_the_surface() {
+    fn hud_bar_and_hud_surface_contain_the_single_soft_shadow() {
+        // Default: 400.07 x 72 body at (40, 28) inside a 480 x 146 surface.
         let size = bar::hud_body_size(72.0);
-        assert!((size.x - 350.7).abs() < 0.5);
+        assert!((size.x - 400.07).abs() < 0.5);
         assert!((size.y - 72.0).abs() < 0.01);
-        assert!((size.x / size.y - 4.8707).abs() < 0.01);
-        // Shorter and narrower than the logotype bar (480 x 84 at 84 px height).
-        let full = bar::body_size(84.0);
-        assert!(size.x < full.x && size.y < 84.0);
-        let s = 72.0 / tokens::BAR_BODY_H;
-        // Shadow margins: left band 288s, bottom drop 392s, right 40s, top 10s
-        // must fade out inside the 416 x 152 surface (with breathing room).
-        let (left, top, surface_w, surface_h) = (54.0_f32, 6.0_f32, 416.0_f32, 152.0_f32);
-        assert!(left > 288.0 * s + 4.0 - 0.01);
-        assert!(surface_w - left - size.x > 40.0 * s + 4.0 - 0.01);
-        assert!(surface_h - top - size.y > 392.0 * s + 4.0 - 0.01);
-        assert!(top > 10.0 * s);
+        let (left, top, surface_w, surface_h) = (40.0_f32, 28.0_f32, 480.0_f32, 146.0_f32);
+        let (sl, st, sr, sb) = bar::shadow_extents(size.y);
+        assert!(left > sl + 1.0, "left {left} vs shadow {sl}");
+        assert!(surface_w - left - size.x > sr + 1.0, "right");
+        assert!(top > st + 1.0, "top {top} vs shadow {st}");
+        assert!(surface_h - top - size.y > sb + 1.0, "bottom");
+        // The body is horizontally centered in the surface.
+        assert!((left + size.x * 0.5 - surface_w * 0.5).abs() < 0.2);
         // Classic compact variant keeps the same aspect and containment rules.
         let classic = bar::hud_body_size(52.0);
-        assert!((classic.x / classic.y - 4.8707).abs() < 0.01);
-        let cs = 52.0 / tokens::BAR_BODY_H;
-        assert!(40.0 > 288.0 * cs + 2.0);
-        assert!(304.0 - 40.0 - classic.x > 40.0 * cs + 2.0);
-        assert!(108.0 - 4.0 - classic.y > 392.0 * cs + 2.0);
+        assert!((classic.x / classic.y - bar::BAR_ASPECT).abs() < 1e-4);
+        let (cl, ct, cw, ch) = (32.0_f32, 20.0_f32, 352.0_f32, 108.0_f32);
+        let (csl, cst, csr, csb) = bar::shadow_extents(classic.y);
+        assert!(cl > csl + 1.0);
+        assert!(cw - cl - classic.x > csr + 1.0);
+        assert!(ct > cst + 1.0);
+        assert!(ch - ct - classic.y > csb + 1.0);
     }
 
     #[test]
@@ -227,7 +239,7 @@ mod tests {
         assert!((section.format.extra_letter_spacing - 12.0 * tokens::TRACKING_CAPS).abs() < 1e-4);
         assert_eq!(
             section.format.font_id.family,
-            eframe::egui::FontFamily::Name("hw-label".into())
+            egui::FontFamily::Name("hw-label".into())
         );
     }
 
@@ -238,17 +250,14 @@ mod tests {
         let face = typography::brand(12.0);
         assert_eq!(
             face.family,
-            eframe::egui::FontFamily::Name(typography::FAMILY_BOLD.into())
+            egui::FontFamily::Name(typography::FAMILY_BOLD.into())
         );
         // Labels use Space Grotesk Medium, mono uses Space Mono.
         assert_eq!(
             typography::label(10.0).family,
-            eframe::egui::FontFamily::Name(typography::FAMILY_LABEL.into())
+            egui::FontFamily::Name(typography::FAMILY_LABEL.into())
         );
-        assert_eq!(
-            typography::mono(10.0).family,
-            eframe::egui::FontFamily::Monospace
-        );
+        assert_eq!(typography::mono(10.0).family, egui::FontFamily::Monospace);
     }
 
     #[test]

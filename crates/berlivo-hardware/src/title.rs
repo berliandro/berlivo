@@ -1,10 +1,10 @@
-//! BERLIVO wordmark — set in our own brand face (Space Grotesk Bold).
+﻿//! BERLIVO wordmark â€” set in our own brand face (Space Grotesk Bold).
 //!
 //! Replaces the retired hollow-outline Agency FB path logotype with the
 //! chosen "modern-minimalist yet retro" type system: clean geometric
 //! letterforms, engraved dark ink, fitted to the caller's rect.
 
-use eframe::egui::{Color32, Painter, Rect};
+use egui::{Color32, Painter, Pos2, Rect, Vec2};
 
 use super::tokens::LOGO_OUTLINE;
 use super::typography;
@@ -28,6 +28,15 @@ pub fn paint_title(painter: &Painter, rect: Rect, color: Color32) {
     let galley = typography::brand_galley(painter, size, color);
     let pos = rect.center() - galley.size() * 0.5;
     painter.galley(pos, galley, color);
+}
+
+/// Paint the wordmark flush at `top_left` at a given font size. Returns the
+/// laid-out size so callers can align taglines or controls to its real edge.
+pub fn paint_title_at(painter: &Painter, top_left: Pos2, size: f32, color: Color32) -> Vec2 {
+    let galley = typography::brand_galley(painter, size, color);
+    let extent = galley.size();
+    painter.galley(top_left, galley, color);
+    extent
 }
 
 /// Unfitted paint helper: brand ink token by default.

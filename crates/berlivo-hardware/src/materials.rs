@@ -4,13 +4,11 @@
 //! reflection, and feathered cast shadows reserved for floating objects.
 //!
 //! The surface texture stays: every aluminum surface is filled with the
-//! procedural grain texture. Depth comes from tone and hairline borders only —
+//! procedural grain texture. Depth comes from tone and hairline borders only â€”
 //! no embossed bands, inner shadows or stacked bevel rings.
 
-use eframe::egui::epaint::RectShape;
-use eframe::egui::{
-    Color32, Context, CornerRadius, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2,
-};
+use egui::epaint::RectShape;
+use egui::{Color32, Context, CornerRadius, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 
 use super::paint::{
     fill_gradient_rect, fill_grid, fill_radial, gradient_mesh, grain_mesh, round_rect_poly,
@@ -264,7 +262,7 @@ pub fn seam_v(painter: &Painter, x: f32, y0: f32, y1: f32) {
 // Flat graphite keys with a subtle right-side light reflection
 
 /// Soft right-side light reflection (and optional tiny left shade) clipped to
-/// a convex body. Flat sheen only — no bevel rings.
+/// a convex body. Flat sheen only â€” no bevel rings.
 pub fn key_reflections(
     painter: &Painter,
     body_poly: &[Pos2],

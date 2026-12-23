@@ -1,11 +1,11 @@
-//! Berlivo Hardware UI Kit tokens (v1.0), mirrored from
+﻿//! Berlivo Hardware UI Kit tokens (v1.0), mirrored from
 //! `deliverables/berlivo-ui-kit/berlivo-ui-tokens.json`.
 //!
 //! This module is the single source of truth for every color, radius, spacing,
 //! type and hardware control metric in the app. Widgets must not hard-code
 //! palette values; they compose these tokens through [`super::materials`].
 
-use eframe::egui::Color32;
+use egui::Color32;
 
 // ---------------------------------------------------------------------------
 // Color - studio (app chrome backdrop)
@@ -144,7 +144,7 @@ pub const ACCENT: Color32 = REC_DOT;
 
 /// Key light direction (screen space: +x right, -y up): a large studio softbox
 /// from the upper-right. Every bevel, sheen, well and cast shadow follows it.
-pub const LIGHT_DIR: eframe::egui::Vec2 = eframe::egui::Vec2::new(1.0, -1.0);
+pub const LIGHT_DIR: egui::Vec2 = egui::Vec2::new(1.0, -1.0);
 
 // ---------------------------------------------------------------------------
 // Color - ink on aluminum / studio paper (legible on #aaacaf..#d8d9dc)
@@ -206,15 +206,17 @@ pub const TRACKING_CAPS: f32 = 0.08;
 pub const TRACKING_BODY: f32 = 0.01;
 
 // ---------------------------------------------------------------------------
-// Bar geometry at reference scale (2986x1280 canvas, body 2409 x 421.4)
+// Bar geometry at reference scale (symmetric slab: left jack cap + centered
+// OLED + right jack cap; no wordmark bay).
 
-pub const BAR_BODY_W: f32 = 2409.0;
+pub const BAR_BODY_W: f32 = 2341.5;
 pub const BAR_BODY_H: f32 = 421.4;
 pub const BAR_FRAME_LEFT: f32 = 10.0;
 pub const BAR_FRAME_TOP: f32 = 10.5;
 pub const BAR_FRAME_LIP: f32 = 10.5;
 pub const BAR_RIGHT_RIM: f32 = 29.0;
-pub const BAR_SCREEN_X: f32 = 674.5;
+/// Distance from either slab edge to the centered OLED glass housing.
+pub const BAR_SCREEN_X: f32 = 318.0;
 pub const BAR_SCREEN_Y: f32 = 30.5;
 pub const BAR_SCREEN_W: f32 = 1705.5;
 pub const BAR_SCREEN_H: f32 = 359.5;
@@ -222,20 +224,19 @@ pub const BAR_GLASS_INSET_LEFT: f32 = 43.0;
 pub const BAR_GLASS_INSET_TOP: f32 = 44.0;
 pub const BAR_GLASS_INSET_RIGHT: f32 = 7.5;
 pub const BAR_GLASS_INSET_BOTTOM: f32 = 44.5;
-pub const BAR_EYELET_X: f32 = 188.5;
+/// Brass jack horizontal centre: halfway between the slab edge and the screen.
+pub const BAR_EYELET_X: f32 = BAR_SCREEN_X * 0.5;
 pub const BAR_EYELET_Y: f32 = 210.5;
 pub const BAR_EYELET_R: f32 = 39.7;
+/// Retired logotype-bay tokens, kept for token-file compatibility.
 pub const BAR_LOGO_X: f32 = 281.5;
 pub const BAR_LOGO_Y: f32 = 182.5;
 pub const BAR_LOGO_W: f32 = 299.0;
 pub const BAR_LOGO_H: f32 = 55.0;
-/// Wordmark-free floating HUD slab: eyelet cap + OLED + right rim (same
-/// 5.72 -> 4.87 aspect as the wordmarked bar minus the logotype bay).
-pub const HUD_BODY_W: f32 = 2052.5;
-/// Eyelet horizontal centre inside the HUD's left cap (reference units).
-pub const HUD_EYELET_X: f32 = 166.0;
-/// Eyelet vertical centre (reference units; centred on the slab height).
-pub const HUD_EYELET_Y: f32 = 210.7;
+/// Floating HUD shares the symmetric slab geometry.
+pub const HUD_BODY_W: f32 = BAR_BODY_W;
+pub const HUD_EYELET_X: f32 = BAR_EYELET_X;
+pub const HUD_EYELET_Y: f32 = BAR_EYELET_Y;
 pub const BAR_WAVE_PITCH: f32 = 24.7;
 pub const BAR_WAVE_W: f32 = 11.0;
 pub const BAR_WAVE_COUNT: usize = 48;

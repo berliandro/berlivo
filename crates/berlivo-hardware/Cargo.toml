@@ -1,0 +1,13 @@
+[package]
+name = "berlivo-hardware"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Reusable Berlivo Hardware UI component library for egui: tokens, materials, bar, OLED, keys, faders, toggles and segmented controls"
+
+[dependencies]
+egui = { version = "0.31.1", default-features = false }
+
+[lints]
+workspace = true

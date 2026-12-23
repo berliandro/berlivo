@@ -7,31 +7,49 @@ models/OpenCode.
 Full feature enumeration studied from Hex 3.9.0: `docs/hex-feature-inventory.md`.
 Provider/API verification: `docs/providers.md`. Last updated: 2026-12-23.
 
-## 0. Verified evidence snapshot (v0.3.0)
+## 0. Verified evidence snapshot (v0.4.0)
+
+- [x] v0.4.0 published: <https://github.com/berliandro/berlivo/releases/tag/v0.4.0>
+      with `berlivo-app.exe` (9,255,936 B), `berlivo.exe` (3,709,440 B),
+      `berlivo-setup.exe` (13,522,432 B), `Berlivo-0.4.0-windows-x64.zip` and
+      `SHA256SUMS.txt`; git tag `v0.4.0`.
+- [x] `berlivo --version` and `berlivo-setup --version` report `0.4.0`.
+- [x] `cargo fmt --all -- --check`, `cargo test --workspace` and
+      `cargo clippy --workspace --all-targets -- -D warnings` pass (core 94 + Atom
+      fallback + HTTP update tests, hardware library 15 tests; app, CLI and installer
+      suites).
+- [x] Update-check 403 fixed in `berlivo-core`: unauthenticated GitHub API requests
+      share 60 requests/hour/IP, so a rate-limited API check now falls back to the public
+      `releases.atom` feed + direct `releases/download/<tag>/<asset>` URLs (still verified
+      against `SHA256SUMS.txt`). Friendly rate-limit message when both fail. Verified by
+      `tests/updates_feed_fallback.rs`, atom parser unit test, and live
+      `tests/live_updates.rs`.
+- [x] Hardware kit extracted to workspace library crate `crates/berlivo-hardware` with
+      README; new config-driven `fader` (`FaderConfig`), `toggle` (`ToggleConfig`) and
+      `segmented` (`SegmentedConfig`) modules; bar/OLED/keys/knobs/sliders stay rect-driven.
+- [x] Floating HUD/hero bar is symmetric: wordmark removed, two mirrored brass audio jacks,
+      centered OLED, same 5.556:1 aspect. One soft cast shadow from the whole slab (single
+      rounded-box SDF). `BERLIVO_HUD_DUMP=1` bitmap: 720×219 px, edge max alpha `[0,0,0,0]`,
+      non-zero bbox `(25,14)-(691,188)`.
+- [x] INPUT SENSITIVITY rotary dial replaced by vertical fader (0–100%, 1% steps, ticks both
+      sides, numeric labels; clicking the track updated the value in the running app). OUTPUT
+      two-option segmented toggles when either half is clicked (verified clicking the active
+      CLEAN half switched to RAW). Vocabulary remove actions are boxless ghost icons aligned
+      in a fixed right column; rail wordmark and tagline now share a left edge.
+- [x] Spec and screenshots updated: `docs/design/DESIGN.md`, `docs/design/PRODUCT.md`,
+      `docs/screenshots/dictate.png`, `about.png`, `vocabulary.png`, `hud-recording.png`,
+      `hud-processing.png`.
+
+## 0.05 Historical evidence snapshot (v0.3.0)
 
 - [x] v0.3.0 published: <https://github.com/berliandro/berlivo/releases/tag/v0.3.0>
       with `berlivo-app.exe` (9,224,192 B), `berlivo.exe` (3,693,056 B),
       `berlivo-setup.exe` (13,474,304 B), `Berlivo-0.3.0-windows-x64.zip` and
       `SHA256SUMS.txt`; git tag `v0.3.0`.
-- [x] `berlivo --version` and `berlivo-setup --version` report `0.3.0`.
-- [x] `cargo fmt --all -- --check`, `cargo test --workspace` and
-      `cargo clippy --workspace --all-targets -- -D warnings` pass (app 23
-      tests incl. Lucide SVG geometry and HUD geometry tests; core 93 + HTTP
-      update test; CLI 2; installer 33 + integration tests).
-- [x] **Berlivo Hardware UI v2** shipped: flat modern-minimal foundation
-      (solid textured aluminum surfaces + single hairline borders, flat wells
-      and graphite keys/toggles/sliders; no bevel/inner-shadow boxes), embedded
-      Space Grotesk + Space Mono (SIL OFL 1.1), Lucide icons (ISC), solid
-      `BERLIVO` wordmark, frameless 40 px custom title bar, same-frame
-      CPU-rasterised layered HUD (wordmark-free, shorter, colour strip
-      removed, cleaned light reflection), main scroll to window bottom, header
-      READY plate removed, onboarding grid fixed and shadow policy limited to
-      floating elements + contained rail shadow. Spec and screenshots:
-      `docs/design/DESIGN.md`, `docs/screenshots/`.
-- [x] HUD lifecycle verified in a real recording after the redesign:
-      Recording → click HUD bar to focus → Enter/Space stop → Processing/Done
-      → hidden after settle. Frameless title bar drag/minimize/maximize/
-      restore/close-to-tray verified.
+- [x] **Berlivo Hardware UI v2** shipped: flat modern-minimal foundation, embedded
+      Space Grotesk + Space Mono, Lucide icons, frameless custom title bar, same-frame HUD,
+      main scroll to bottom, READY plate removed, onboarding grid fixed.
+- [x] HUD lifecycle verified in a real recording; frameless title bar controls verified.
 
 ## 0.1 Historical evidence snapshot (v0.2.0)
 

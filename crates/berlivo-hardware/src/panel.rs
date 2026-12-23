@@ -1,6 +1,6 @@
-//! Aluminum panels, recessed modules and panel seam lines.
+﻿//! Aluminum panels, recessed modules and panel seam lines.
 
-use eframe::egui::{Context, Painter, Rect, Shape, Ui};
+use egui::{Context, Painter, Rect, Shape, Ui};
 
 use super::materials::{module_panel_shapes, seam_h, seam_v, well_shapes};
 use super::tokens::RADIUS_LG;
@@ -49,9 +49,9 @@ pub fn paneled<R>(
     add: impl FnOnce(&mut Ui) -> R,
 ) -> (R, Rect) {
     let idx = ui.painter().add(Shape::Noop);
-    let frame = eframe::egui::Frame::new()
-        .fill(eframe::egui::Color32::TRANSPARENT)
-        .inner_margin(eframe::egui::Margin::same(margin));
+    let frame = egui::Frame::new()
+        .fill(egui::Color32::TRANSPARENT)
+        .inner_margin(egui::Margin::same(margin));
     let out = frame.show(ui, add);
     let rect = out.response.rect;
     let shapes = module_panel_shapes(ui.ctx(), rect, radius);

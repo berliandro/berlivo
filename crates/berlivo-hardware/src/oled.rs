@@ -1,4 +1,4 @@
-//! Glossy jet-black OLED glass module + display content.
+﻿//! Glossy jet-black OLED glass module + display content.
 //!
 //! Extracted from the accepted Berlivo bar artwork: r 74 outer bezel
 //! (`#030405`), r 45 inner glass (`#0b0c0e`), single bright rim arc on the lit
@@ -6,7 +6,7 @@
 //! edge) built from clipped gradient bands - never a hard triangle, never a
 //! blur filter.
 
-use eframe::egui::{
+use egui::{
     Color32, CornerRadius, FontFamily, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2,
 };
 
@@ -155,7 +155,7 @@ pub fn paint_shell(
 
     // Clean light reflection: a single soft rim highlight on the glass's lit
     // right corners only. No bright arcs on the outer housing, no stacked
-    // white outlines — the soft gloss wash above carries the reflection.
+    // white outlines â€” the soft gloss wash above carries the reflection.
     let gr = glass_radius
         .min(glass.width() * 0.5)
         .min(glass.height() * 0.5);

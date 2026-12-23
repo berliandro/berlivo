@@ -14,14 +14,14 @@ The app has two windows:
 - **Main window** (default 1200×760 outer: a 40 px custom title bar above 1200×720 content; minimum
   1000×640): frameless with its own DWM-rounded studio title bar (acoustic mark, Berlivo wordmark,
   drag region, minimize / maximize / close) and a left navigation rail plus ten views.
-- **Floating HUD** (416×152 surface: 350.7×72 wordmark-free clean Berlivo bar + soft cast shadow; or
-  a 304×108 compact classic bar): the record head that floats over the desktop while dictating. It
-  is a per-pixel-transparent layered window rendered synchronously in the same frame (no readback
-  lag) that shows the aluminum slab, brass eyelet and OLED display (waveform, record dot,
-  Space Mono timer) with its feathered shadow over whatever is behind it — no buttons or icons on
-  the bar. It never steals focus when it appears; click the bar to focus it, then Enter/Space
-  finish a recording and Esc cancels. Global dictation/cancel shortcuts and the Dictate deck keys
-  work everywhere else.
+- **Floating HUD** (480×146 surface: 400.1×72 symmetric clean Berlivo bar + one soft whole-shape
+  shadow; or a 352×108 compact classic bar): the record head that floats over the desktop while
+  dictating. It is a per-pixel-transparent layered window rendered synchronously in the same frame
+  (no readback lag) that shows the aluminum slab, two mirrored brass audio jacks and centered OLED
+  display (waveform, record dot, Space Mono timer) with its feathered shadow over whatever is
+  behind it — no wordmark, buttons or icons on the bar. It never steals focus when it appears;
+  click the bar to focus it, then Enter/Space finish a recording and Esc cancels. Global
+  dictation/cancel shortcuts and the Dictate deck keys work everywhere else.
 
 Everything is local-first: settings and history on disk, API keys encrypted with Windows DPAPI,
 meetings and screenshots in local folders. Audio goes only to the providers the user calls.
@@ -68,14 +68,16 @@ Onboarding is a 4-step overlay; Ctrl+K opens a view/setting command palette; toa
 Berlivo's interface is studio audio hardware through a modern-minimalist lens: quiet studio-gray
 backdrop, flat bead-blasted aluminum cards with visible grain and crisp 1px hairlines (no bevels
 or "cheap 3D" depth), glossy jet-black OLED glass, flat matte graphite keys/toggles/sliders and
-one record-red accent (`#fa4635`). The floating clean bar HUD and the Dictate control deck (clean
-bar + large matte-aluminum Input Sensitivity knob + graphite trim knob and transport keys) are the
-signature elements. Berlivo's own embedded type system is **Space Grotesk** (brand, headings,
-body, labels) + **Space Mono** (readouts, metadata, keycaps), SIL OFL 1.1; icons are **Lucide**
-(ISC) vector SVGs. The frameless window draws its own slim studio title bar; the main scroll area
-reaches the bottom edge of the window. The full visual specification, tokens, component contract
-and per-view rules live in `DESIGN.md`; the accepted kit and reference artwork are the source of
-the values.
+one record-red accent (`#fa4635`). The symmetric clean bar (two brass audio jacks + centered OLED,
+no wordmark) HUD, and the Dictate control deck (clean bar + vertical Input Sensitivity fader +
+graphite trim knob and transport keys) are the signature elements. Berlivo's own embedded type
+system is **Space Grotesk** (brand, headings, body, labels) + **Space Mono** (readouts, metadata,
+keycaps), SIL OFL 1.1; icons are **Lucide** (ISC) vector SVGs. The frameless window draws its own
+slim studio title bar; the main scroll area reaches the bottom edge of the window. The hardware
+kit is packaged as the reusable workspace library crate `crates/berlivo-hardware` (resizable,
+config-driven fader/toggle/segmented/bar/OLED/keys) with its own README. The full visual
+specification, tokens, component contract and per-view rules live in `DESIGN.md`; the accepted
+kit and reference artwork are the source of the values.
 
 The old dark-walnut/brass "Got Wood?" world, the dark "Signal Studio" pass (`wood.rs`, `radio.rs`,
 `got-wood-ui.md`, `radio-brief.md`, `wood-bg.svg`) are retired. Those files are history only; where
@@ -86,15 +88,20 @@ they conflict with `DESIGN.md`, `DESIGN.md` wins.
 These are non-negotiable for any UI/UX pass:
 
 - **Pure code / lightweight vector only.** Zero raster image assets (`.png`, `.jpg`, `.jpeg`,
-  `.webp`, `.bmp`) and zero `include_bytes!()` images. Every icon, grain, meter, key, knob and
-  material is drawn as vector geometry / generated meshes in Rust with egui's painter (the grain is
-  a small procedural texture generated once at runtime; the logotype is an embedded SVG path).
-- **No new crates.** `Cargo.toml` and `Cargo.lock` stay untouched. No UI frameworks. Type is the
-  embedded open-source system Space Grotesk + Space Mono (SIL OFL 1.1) and icons are embedded
-  Lucide SVGs (ISC), both shipped with their licence files under `apps/berlivo-app/assets/`.
-- **UI-only changes.** All code changes live inside `apps/berlivo-app/src/` (UI, window chrome in `main.rs`, plus design docs).
-  Do not modify `crates/berlivo-core/`, `apps/berlivo-cli/`, `apps/berlivo-installer/`, hotkeys,
-  audio capture, API client, tray or callback behavior.
+  `.webp`, `.bmp`) and zero `include_bytes!()` images. Every icon, grain, meter, key, knob, fader,
+  toggle and material is drawn as vector geometry / generated meshes in Rust with egui's painter
+  (the grain is a small procedural texture generated once at runtime; the logotype is drawn from
+  the embedded Space Grotesk Bold font).
+- **No new external crates; one internal library crate.** The hardware component kit lives in the
+  workspace crate `crates/berlivo-hardware` (`berlivo-hardware`, no third-party additions beyond
+  egui already in the lockfile); no UI frameworks. Type is the embedded open-source system Space
+  Grotesk + Space Mono (SIL OFL 1.1) and icons are embedded Lucide SVGs (ISC), both shipped with
+  their licence files under `apps/berlivo-app/assets/`.
+- **UI work + narrow core fix.** UI code lives in `apps/berlivo-app/src/`, the reusable component
+  kit in `crates/berlivo-hardware/`, window chrome in `main.rs`, plus docs. `crates/berlivo-core/`
+  is changed only for the update-check fallback (Atom release feed when the GitHub API is
+  rate-limited); `apps/berlivo-cli/`, `apps/berlivo-installer/`, hotkeys, audio capture, API
+  client, tray and callback behavior are untouched.
 - **Preserve every behavior.** This is a visual/UX reboot: do not change settings semantics,
   provider calls, history storage, meeting flow, hotkey behavior or API surface. Layout, copy,
   drawing and component structure only. Every visible control keeps working, and every state shown

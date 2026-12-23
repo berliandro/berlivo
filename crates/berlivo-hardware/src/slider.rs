@@ -7,7 +7,7 @@
 
 use std::ops::RangeInclusive;
 
-use eframe::egui::{
+use egui::{
     Align2, Color32, Context, CornerRadius, CursorIcon, Key, Painter, Pos2, Rect, Response, Sense,
     Stroke, StrokeKind, Ui, Vec2,
 };
@@ -16,7 +16,7 @@ use super::paint::{
     fill_gradient_round_rect, grain_mesh, line, round_rect_poly, stroke_round_rect, with_alpha,
 };
 use super::tokens::*;
-use eframe::egui::Shape;
+use egui::Shape;
 
 // ---------------------------------------------------------------------------
 // Shared thumb material
@@ -383,7 +383,7 @@ pub fn vertical(ui: &mut Ui, value: &mut f32, height: f32) -> Response {
             );
         }
     }
-    response.widget_info(|| eframe::egui::WidgetInfo::slider(enabled, t as f64, ""));
+    response.widget_info(|| egui::WidgetInfo::slider(enabled, t as f64, ""));
     response
 }
 
@@ -541,9 +541,8 @@ pub fn horizontal(
         }
     }
 
-    response.widget_info(|| {
-        eframe::egui::WidgetInfo::slider(enabled, *value as f64, readout.unwrap_or(""))
-    });
+    response
+        .widget_info(|| egui::WidgetInfo::slider(enabled, *value as f64, readout.unwrap_or("")));
 
     if ui.is_rect_visible(rect) {
         let ctx = ui.ctx().clone();

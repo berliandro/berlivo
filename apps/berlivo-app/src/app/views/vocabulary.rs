@@ -1,7 +1,8 @@
 //! Vocabulary pane — Signal Studio rebuild.
 use berlivo_core::settings::VocabularyBoost;
 use eframe::egui::{
-    self, Align, Align2, CornerRadius, Frame, Layout, Margin, ScrollArea, Sense, Stroke, Ui, Vec2,
+    self, Align, Align2, CornerRadius, Frame, Layout, Margin, Pos2, Rect, ScrollArea, Sense,
+    Stroke, Ui, UiBuilder, Vec2,
 };
 
 use super::super::icons::Icon;
@@ -215,44 +216,58 @@ fn terms_card(app: &mut BerlivoApp, ui: &mut Ui, filter_id: egui::Id) {
                     let term_font = theme::sans(13.5);
                     let alias_font = theme::sans(11.5);
                     let row_w = ui.available_width();
+                    // Fixed three-column grid: term | aliases | remove action.
+                    // Every row shares the same column edges, so the trailing
+                    // action lines up regardless of alias length or presence.
+                    let row_left = ui.cursor().left();
                     let term_w = 240.0_f32.min((row_w * 0.42).max(160.0));
-                    let alias_w = (row_w - term_w - theme::S16 - REMOVE_COL_W).max(60.0);
+                    let alias_x = row_left + term_w + theme::S16;
+                    let action_w = REMOVE_COL_W;
+                    let action_right = row_left + row_w;
+                    let action_left = action_right - action_w;
+                    let alias_w = (action_left - theme::S12 - alias_x).max(40.0);
+                    let (row_rect, _) =
+                        ui.allocate_exact_size(Vec2::new(row_w, ROW_H), Sense::hover());
+                    let term_rect = Rect::from_min_max(
+                        Pos2::new(row_rect.left(), row_rect.top()),
+                        Pos2::new(row_rect.left() + term_w, row_rect.bottom()),
+                    );
+                    let term_text =
+                        ellipsize(ui, &entry.term, &term_font, (term_w - 2.0).max(24.0));
+                    ui.painter().text(
+                        term_rect.left_center(),
+                        Align2::LEFT_CENTER,
+                        term_text,
+                        term_font.clone(),
+                        theme::TEXT_PRIMARY,
+                    );
                     let alias_text = entry.sounds_like.join(" · ");
-                    ui.horizontal(|ui| {
-                        ui.set_min_height(ROW_H);
-                        let (term_rect, _) =
-                            ui.allocate_exact_size(Vec2::new(term_w, 22.0), Sense::hover());
-                        let term_text =
-                            ellipsize(ui, &entry.term, &term_font, (term_w - 2.0).max(24.0));
+                    if !alias_text.is_empty() {
+                        let shown = ellipsize(ui, &alias_text, &alias_font, alias_w);
                         ui.painter().text(
-                            term_rect.left_center(),
+                            Pos2::new(alias_x, row_rect.center().y),
                             Align2::LEFT_CENTER,
-                            term_text,
-                            term_font.clone(),
-                            theme::TEXT_PRIMARY,
+                            shown,
+                            alias_font.clone(),
+                            theme::TEXT_SECONDARY,
                         );
-                        ui.allocate_ui_with_layout(
-                            Vec2::new(alias_w, 22.0),
-                            Layout::left_to_right(Align::Center),
-                            |ui| {
-                                if !alias_text.is_empty() {
-                                    let width = ui.available_width();
-                                    let text = ellipsize(ui, &alias_text, &alias_font, width);
-                                    label(ui, text, 11.5, theme::TEXT_SECONDARY, false);
-                                }
-                            },
-                        );
-                        ui.allocate_ui_with_layout(
-                            Vec2::new(REMOVE_COL_W, 22.0),
-                            Layout::right_to_left(Align::Center),
-                            |ui| {
-                                let tip = format!("Remove {}", entry.term);
-                                if icon_button(ui, Icon::Trash, &tip).clicked() {
-                                    remove = Some(entry.term.clone());
-                                }
-                            },
-                        );
-                    });
+                    }
+                    let action_rect = Rect::from_min_max(
+                        Pos2::new(action_left, row_rect.top()),
+                        Pos2::new(action_right, row_rect.bottom()),
+                    );
+                    let tip = format!("Remove {}", entry.term);
+                    ui.scope_builder(
+                        UiBuilder::new()
+                            .max_rect(action_rect)
+                            .layout(Layout::right_to_left(Align::Center)),
+                        |ui| {
+                            ui.set_clip_rect(row_rect.intersect(ui.clip_rect()));
+                            if ghost_icon_button(ui, Icon::Trash, &tip).clicked() {
+                                remove = Some(entry.term.clone());
+                            }
+                        },
+                    );
                     hairline(ui);
                 }
             });

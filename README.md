@@ -15,10 +15,13 @@ audio equipment — flat bead-blasted aluminum surfaces with visible grain and c
 hairlines, glossy jet-black OLED glass, flat matte graphite controls and one record-red
 accent (`#fa4635`). It uses its own embedded type system, **Space Grotesk** + **Space Mono**
 (SIL OFL 1.1), and **Lucide** line icons (ISC) rendered as pure vector geometry in Rust — no
-new crates. The floating **clean Berlivo bar HUD** is a wordmark-free, shorter aluminum slab
-with a brass eyelet and OLED display, zero buttons or icons on the bar, and no colour strip.
-Also included: frameless window with a slim custom title bar, tray menu, CLI, local API, MCP
-server for meetings, silent per-user installer and no-UAC self-updates.
+new external crates. The hardware component kit is packaged as the reusable workspace library
+crate [`crates/berlivo-hardware`](crates/berlivo-hardware/README.md) (adjustable fader, toggle,
+segmented switch, bar, OLED, keys, knobs). The floating **clean Berlivo bar HUD** is a symmetric,
+wordmark-free aluminum slab with two brass audio jacks, a centered OLED display, one soft
+whole-shape shadow and no buttons or icons on the bar. Also included: frameless window with a
+slim custom title bar, tray menu, CLI, local API, MCP server for meetings, silent per-user
+installer and no-UAC self-updates.
 
 - Living parity checklist vs Hex: [`docs/parity-checklist.md`](docs/parity-checklist.md)
 - Hex feature inventory studied from Hex 3.9.0: [`docs/hex-feature-inventory.md`](docs/hex-feature-inventory.md)
@@ -110,15 +113,16 @@ At least one key is required. For the mixed-language route, configure both.
   Cancel in any mode).
 - If Berlivo's own window is focused, dictated text lands in the **Scratchpad**
   on the Dictate page.
-- A **floating clean Berlivo bar HUD** (416×152 surface: 350.7×72 wordmark-free bar + soft cast
-  shadow; or the 304×108 compact classic bar) appears at the top/bottom centre while recording,
-  transcribing or recording a meeting: bead-blasted aluminum slab, brass eyelet and an OLED
-  display with the live waveform, pulsing record dot, Space Mono timer (`00:14`) and centre line.
-  It is rendered in the same frame (a CPU-rasterised egui bar uploaded straight to a layered
-  window, no readback lag) with real per-pixel transparency, so the bar and its feathered shadow
-  float over any app. The clean bar has **no buttons, icons, knobs or sliders** and never steals
-  focus when it appears; click the bar to focus it and press Enter/Space to finish or Esc to
-  cancel, or use the dictation/cancel shortcuts and the hardware keys on the Dictate deck.
+- A **floating clean Berlivo bar HUD** (480×146 surface: 400.1×72 symmetric bar + one soft
+  whole-shape shadow; or the 352×108 compact classic bar) appears at the top/bottom centre while
+  recording, transcribing or recording a meeting: bead-blasted aluminum slab, two mirrored brass
+  audio jacks and a centered OLED display with the live waveform, pulsing record dot, Space Mono
+  timer (`00:14`) and centre line. It is rendered in the same frame (a CPU-rasterised egui bar
+  uploaded straight to a layered window, no readback lag) with real per-pixel transparency, so
+  the bar and its shadow float over any app. The clean bar has **no wordmark, buttons, icons,
+  knobs or sliders** and never steals focus when it appears; click the bar to focus it and press
+  Enter/Space to finish or Esc to cancel, or use the dictation/cancel shortcuts and the hardware
+  keys on the Dictate deck.
 - **Screenshot:** F9 (full screen PNG; Capture adds a countdown, copy-only mode
   and a recent-captures history).
 
@@ -126,7 +130,7 @@ At least one key is required. For the mixed-language route, configure both.
 
 | Pane | What it does |
 | --- | --- |
-| **Dictate** | Control deck: the clean bar with live waveform/timer, graphite transport keys (record-red primary), Clean/RAW hardware switch, large matte-aluminum Input Sensitivity knob with radial dial, small graphite Tone Volume trim knob, route preview (primary + fallback), language, smart code-switching, last transcript (Final/Raw, copy/paste), scratchpad, recent dictations, stats strip, call-detected banner. |
+| **Dictate** | Control deck: the symmetric clean bar with live waveform/timer, graphite transport keys (record-red primary), Clean/RAW toggle switch, adjustable vertical Input Sensitivity fader (ticks + numeric scale), small graphite Tone Volume trim knob, route preview (primary + fallback), language, smart code-switching, last transcript (Final/Raw, copy/paste), scratchpad, recent dictations, stats strip, call-detected banner. |
 | **History** | Search/rank history, split list + detail, final vs raw, copy/paste, playback of kept audio, re-transcribe with current model, "Fix output…" learned corrections, copy kept audio as a file, rewrite with current mode, stats with rollup outliving retention, kept cancelled words, two-step clear. |
 | **Vocabulary** | Terms + "sounds like" spellings, boost levels, CSV import/export (Labs), sent to Gemini `custom_vocabulary` and Groq prompt, local post-replacement. |
 | **Modes** | Global + app/site-scoped modes, `heard => wanted` corrections, built-in + custom `js:`/`ts:`/`cmd:` transformations, per-mode speech model/language, AI rewrite (prompt/model/cutoff/neutral/prompt style), instant "Try it" preview. |
@@ -260,18 +264,20 @@ Release assets to upload for a version:
 4. `berlivo-setup.exe` (for new installs)
 5. Optional: `Berlivo-<version>-windows-x64.zip`
 
-**Current status:** [v0.3.0 is published](https://github.com/berliandro/berlivo/releases/tag/v0.3.0)
+**Current status:** [v0.4.0 is published](https://github.com/berliandro/berlivo/releases/tag/v0.4.0)
 with all five assets above (`berlivo-app.exe`, `berlivo.exe`, `berlivo-setup.exe`,
-`Berlivo-0.3.0-windows-x64.zip`, `SHA256SUMS.txt`).
+`Berlivo-0.4.0-windows-x64.zip`, `SHA256SUMS.txt`).
 
-- v0.3.0 is the **Berlivo Hardware UI** release: flat modern-minimal textured surfaces, embedded
-  Space Grotesk + Space Mono type, Lucide icons, frameless custom title bar, and a same-frame
-  CPU-rasterised floating clean-bar HUD (wordmark-free, shorter, no colour strip, cleaned light
-  reflection; click to focus then Enter/Space/Esc).
+- v0.4.0 is the **Hardware UI feedback release**: symmetric clean bar (wordmark removed, two
+  mirrored brass audio jacks, centered OLED, one soft whole-shape shadow), vertical INPUT
+  SENSITIVITY fader, two-option Clean/RAW toggle-on-click, ghost row actions aligned in the
+  Vocabulary list, rail wordmark/tagline alignment, reusable `berlivo-hardware` library crate
+  (fader/toggle/segmented), and a GitHub update-check fallback to the public Atom feed when the
+  API is rate-limited (HTTP 403/429).
 - Workspace tests, fmt check, clippy and the release installer build pass; `berlivo --version`
-  and `berlivo-setup --version` report `0.3.0`.
+  and `berlivo-setup --version` report `0.4.0`.
 - The updater verifies `SHA256SUMS.txt` (generated by `scripts\release.ps1`) before swapping
-  binaries; `gh release create v0.3.0` publishes the same five assets as v0.2.0 and v0.1.0.
+  binaries; `gh release create v0.4.0` publishes the same five assets as v0.3.0 and v0.2.0.
 
 ## Build and test
 
@@ -290,6 +296,7 @@ Layout:
 
 ```
 crates/berlivo-core/       providers, harness, cleanup, history, meetings, MCP, updates, settings, DPAPI secrets
+crates/berlivo-hardware/   reusable egui hardware component library (tokens, bar, OLED, fader, toggle, segmented, keys, knobs, sliders)
 apps/berlivo-cli/          berlivo.exe CLI + __apply-update helper
 apps/berlivo-app/          native egui app (hotkeys, cpal capture, HUD, tray, API, updater UI)
 apps/berlivo-installer/    berlivo-setup.exe silent installer/uninstaller
@@ -297,11 +304,13 @@ docs/                      inventory, parity checklist, architecture, providers,
 scripts/                   release build, checks
 ```
 
-Tests include 79 core unit tests plus HTTP update-flow and live-release
-integration tests covering cleanup parity with Hex, providers, quota parsing,
-harness routing, history, meetings, MCP, updates/checksum/swap, secrets DPAPI
-round-trip and vocab CSV; 34 installer tests; hotkey parsing and app engine
-tests. Run `scripts\check.ps1` for fmt + tests + clippy `-D warnings` (all pass).
+Update checks try the GitHub API first and fall back to the public release Atom
+feed plus direct download URLs when the API is rate-limited (HTTP 403/429), so
+"Check for updates" no longer fails on GitHub's unauthenticated 60/hour quota;
+downloads still verify `SHA256SUMS.txt`. Tests include core unit tests plus
+HTTP update-flow, Atom-fallback and live-release integration tests; installer
+tests; hardware library geometry tests; hotkey parsing and app engine tests.
+Run `scripts\check.ps1` for fmt + tests + clippy `-D warnings` (all pass).
 See `docs/parity-checklist.md` §0 for the verified evidence snapshot.
 
 ## Security and privacy

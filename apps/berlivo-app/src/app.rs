@@ -1,7 +1,7 @@
 //! Application state, event handling and platform wiring for Berlivo.
 //! All UI drawing lives in the child `ui` module.
 
-mod hardware;
+pub use berlivo_hardware as hardware;
 mod icons;
 mod theme;
 mod ui;

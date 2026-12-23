@@ -1,7 +1,7 @@
-//! Indicator lamp (kit asset `assets/indicator-lamp.svg`): glowing jewel dot
+﻿//! Indicator lamp (kit asset `assets/indicator-lamp.svg`): glowing jewel dot
 //! with a soft radial halo, or a matte off lens. Never a neon pill.
 
-use eframe::egui::{Color32, Painter, Pos2, Shape, Stroke, Vec2};
+use egui::{Color32, Painter, Pos2, Shape, Stroke, Vec2};
 
 use super::paint::{mix, radial_mesh_full, with_alpha};
 use super::tokens::*;
