@@ -5,9 +5,35 @@ Legend: `[x]` done and exercised · `[~]` partial or cloud-adapted (see note) ·
 models/OpenCode.
 
 Full feature enumeration studied from Hex 3.9.0: `docs/hex-feature-inventory.md`.
-Provider/API verification: `docs/providers.md`. Last updated: 2026-12-18.
+Provider/API verification: `docs/providers.md`. Last updated: 2026-12-23.
 
-## 0. Verified evidence snapshot (v0.2.0)
+## 0. Verified evidence snapshot (v0.3.0)
+
+- [x] v0.3.0 published: <https://github.com/berliandro/berlivo/releases/tag/v0.3.0>
+      with `berlivo-app.exe` (9,224,192 B), `berlivo.exe` (3,693,056 B),
+      `berlivo-setup.exe` (13,474,304 B), `Berlivo-0.3.0-windows-x64.zip` and
+      `SHA256SUMS.txt`; git tag `v0.3.0`.
+- [x] `berlivo --version` and `berlivo-setup --version` report `0.3.0`.
+- [x] `cargo fmt --all -- --check`, `cargo test --workspace` and
+      `cargo clippy --workspace --all-targets -- -D warnings` pass (app 23
+      tests incl. Lucide SVG geometry and HUD geometry tests; core 93 + HTTP
+      update test; CLI 2; installer 33 + integration tests).
+- [x] **Berlivo Hardware UI v2** shipped: flat modern-minimal foundation
+      (solid textured aluminum surfaces + single hairline borders, flat wells
+      and graphite keys/toggles/sliders; no bevel/inner-shadow boxes), embedded
+      Space Grotesk + Space Mono (SIL OFL 1.1), Lucide icons (ISC), solid
+      `BERLIVO` wordmark, frameless 40 px custom title bar, same-frame
+      CPU-rasterised layered HUD (wordmark-free, shorter, colour strip
+      removed, cleaned light reflection), main scroll to window bottom, header
+      READY plate removed, onboarding grid fixed and shadow policy limited to
+      floating elements + contained rail shadow. Spec and screenshots:
+      `docs/design/DESIGN.md`, `docs/screenshots/`.
+- [x] HUD lifecycle verified in a real recording after the redesign:
+      Recording → click HUD bar to focus → Enter/Space stop → Processing/Done
+      → hidden after settle. Frameless title bar drag/minimize/maximize/
+      restore/close-to-tray verified.
+
+## 0.1 Historical evidence snapshot (v0.2.0)
 
 - [x] Core library tests: 93 unit tests passed (including Chinese script
       conversion, 8 synthesized sound sets, JS/TS/command transforms with Node,

@@ -11,10 +11,17 @@ vocabulary and per-app/per-site modes, takes screenshots, and exposes a local AP
 
 The app has two windows:
 
-- **Main window** (default 1200×720, minimum 1000×600): a left cabinet rail and ten panes.
-- **Floating HUD** (460×92 tape deck, or a 300×44 classic strip): the record head that floats over
-  the desktop while dictating; it never steals focus on appear and restores the target window
-  before pasting.
+- **Main window** (default 1200×760 outer: a 40 px custom title bar above 1200×720 content; minimum
+  1000×640): frameless with its own DWM-rounded studio title bar (acoustic mark, Berlivo wordmark,
+  drag region, minimize / maximize / close) and a left navigation rail plus ten views.
+- **Floating HUD** (416×152 surface: 350.7×72 wordmark-free clean Berlivo bar + soft cast shadow; or
+  a 304×108 compact classic bar): the record head that floats over the desktop while dictating. It
+  is a per-pixel-transparent layered window rendered synchronously in the same frame (no readback
+  lag) that shows the aluminum slab, brass eyelet and OLED display (waveform, record dot,
+  Space Mono timer) with its feathered shadow over whatever is behind it — no buttons or icons on
+  the bar. It never steals focus when it appears; click the bar to focus it, then Enter/Space
+  finish a recording and Esc cancels. Global dictation/cancel shortcuts and the Dictate deck keys
+  work everywhere else.
 
 Everything is local-first: settings and history on disk, API keys encrypted with Windows DPAPI,
 meetings and screenshots in local folders. Audio goes only to the providers the user calls.
@@ -28,8 +35,8 @@ dashboard, no billing surface.
 
 ## Key jobs
 
-1. **Dictate anywhere** — start/stop by shortcut, HUD or the Dictate pane; see level, state and last take.
-2. **Review and reuse** transcripts — History list, detail, copy/paste, audio playback, re-transcribe, fix output.
+1. **Dictate anywhere** — start/stop by shortcut, HUD or the Dictate view; see level, state and the last take.
+2. **Review and reuse transcripts** — History list, detail, copy/paste, audio playback, re-transcribe, fix output.
 3. **Record and read meetings** — microphone + system audio, speaker turns, notes, chapters, tags, exports.
 4. **Teach names** — Vocabulary terms with optional misheard spellings and a boost level.
 5. **Shape output per context** — Global and custom Modes: apps, websites, corrections, transforms, rewrite.
@@ -42,8 +49,8 @@ dashboard, no billing surface.
 
 | Surface | Job | Primary action |
 | --- | --- | --- |
-| HUD | Live recording state over other apps | Stop / Cancel |
-| Dictate | Start a dictation, see the last take, scratchpad, recent dictations | Start dictation / REC |
+| HUD | Live recording state over other apps | Stop / Cancel (Enter/Space/Esc while focused; global shortcuts) |
+| Dictate | Start a dictation, see the last take, scratchpad, recent dictations | Start dictation |
 | History | Find, read, copy, replay or repair any dictation | Copy (selected entry) |
 | Meetings | Record a call or read a past meeting | Record meeting |
 | Vocabulary | Add/remove terms and misheard spellings | Add term |
@@ -54,26 +61,47 @@ dashboard, no billing surface.
 | Settings | Shortcuts, audio, output, history, startup, updates, local API | Change a shortcut |
 | About | Version, updates, parity/credits, paths, shortcuts, what's new, activity | Check for updates |
 
-Onboarding is a 4-step overlay; Ctrl+K opens a pane/setting command palette; toasts confirm actions.
+Onboarding is a 4-step overlay; Ctrl+K opens a view/setting command palette; toasts confirm actions.
+
+## The identity: "Berlivo Hardware UI"
+
+Berlivo's interface is studio audio hardware through a modern-minimalist lens: quiet studio-gray
+backdrop, flat bead-blasted aluminum cards with visible grain and crisp 1px hairlines (no bevels
+or "cheap 3D" depth), glossy jet-black OLED glass, flat matte graphite keys/toggles/sliders and
+one record-red accent (`#fa4635`). The floating clean bar HUD and the Dictate control deck (clean
+bar + large matte-aluminum Input Sensitivity knob + graphite trim knob and transport keys) are the
+signature elements. Berlivo's own embedded type system is **Space Grotesk** (brand, headings,
+body, labels) + **Space Mono** (readouts, metadata, keycaps), SIL OFL 1.1; icons are **Lucide**
+(ISC) vector SVGs. The frameless window draws its own slim studio title bar; the main scroll area
+reaches the bottom edge of the window. The full visual specification, tokens, component contract
+and per-view rules live in `DESIGN.md`; the accepted kit and reference artwork are the source of
+the values.
+
+The old dark-walnut/brass "Got Wood?" world, the dark "Signal Studio" pass (`wood.rs`, `radio.rs`,
+`got-wood-ui.md`, `radio-brief.md`, `wood-bg.svg`) are retired. Those files are history only; where
+they conflict with `DESIGN.md`, `DESIGN.md` wins.
 
 ## Hard product constraints
 
 These are non-negotiable for any UI/UX pass:
 
-- **Pure code, no image assets.** Every texture, icon, meter, key and screw is drawn procedurally
-  with egui's painter or generated from math at startup. `docs/design/wood-bg.svg` is a design
-  reference only; the app does not decode SVG.
-- **No new crates.** No icon packs, no bundled fonts, no UI frameworks. Fonts are installed Windows
-  faces probed at startup with fallbacks (`ui.rs` `apply_style`).
-- **Preserve the dark walnut & brushed brass identity.** Dark walnut cabinet, brass trim, parchment
-  ink, oxblood for record/danger, amber for machine state. Dark is the primary world. Existing
-  design references `got-wood-ui.md` and `radio-brief.md` are superseded where they conflict with
-  this brief (they described a pale "Got Wood?" primary theme that the current build no longer uses).
-- **Keep the Dictate hardware cluster.** Analog VU meter, rotary SENS knob, circular REC key, and the
-  `00:00` / `LAST TAKE` / `RAW OFF` readout stay together as one instrument deck.
-- **No business-logic changes.** This is a visual/UX pass: do not change settings semantics,
+- **Pure code / lightweight vector only.** Zero raster image assets (`.png`, `.jpg`, `.jpeg`,
+  `.webp`, `.bmp`) and zero `include_bytes!()` images. Every icon, grain, meter, key, knob and
+  material is drawn as vector geometry / generated meshes in Rust with egui's painter (the grain is
+  a small procedural texture generated once at runtime; the logotype is an embedded SVG path).
+- **No new crates.** `Cargo.toml` and `Cargo.lock` stay untouched. No UI frameworks. Type is the
+  embedded open-source system Space Grotesk + Space Mono (SIL OFL 1.1) and icons are embedded
+  Lucide SVGs (ISC), both shipped with their licence files under `apps/berlivo-app/assets/`.
+- **UI-only changes.** All code changes live inside `apps/berlivo-app/src/` (UI, window chrome in `main.rs`, plus design docs).
+  Do not modify `crates/berlivo-core/`, `apps/berlivo-cli/`, `apps/berlivo-installer/`, hotkeys,
+  audio capture, API client, tray or callback behavior.
+- **Preserve every behavior.** This is a visual/UX reboot: do not change settings semantics,
   provider calls, history storage, meeting flow, hotkey behavior or API surface. Layout, copy,
-  drawing and component structure only.
+  drawing and component structure only. Every visible control keeps working, and every state shown
+  stays reachable.
+- **One accent.** One record-red primary action per view (the record-red hardware key); the global
+  header status plate is retired (live state stays in the Dictate deck header and HUD). Clean bar
+  surfaces carry no controls and no colour strip. See `DESIGN.md` §2.1 and §1.
 
 ## Truth rules
 
@@ -82,3 +110,4 @@ These are non-negotiable for any UI/UX pass:
 - Every visible control must work, and every state shown must be reachable.
 - "Hex 3.9 parity" is existing product vocabulary for the feature comparison; keep factual parity
   claims accurate rather than decorative.
+- Long names, paths and transcript titles must ellipsize rather than overlap or clip.

@@ -1,9 +1,11 @@
 //! Application state, event handling and platform wiring for Berlivo.
 //! All UI drawing lives in the child `ui` module.
 
-mod radio;
+mod hardware;
+mod icons;
+mod theme;
 mod ui;
-mod wood;
+mod views;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -281,11 +283,9 @@ pub struct BerlivoApp {
     pub ui: UiState,
     pub dark: bool,
     theme_initialized: bool,
-    pub cmd_tx: Sender<AppCommand>,
     pub cmd_rx: Receiver<AppCommand>,
     pub worker_rx: Receiver<WorkerEvent>,
     pub worker_tx: Sender<WorkerEvent>,
-    pub radio: radio::RadioArt,
     hook_cfg: Sender<HookConfig>,
     pub state: EngineState,
     pub recorder: Option<MicRecorder>,
@@ -329,6 +329,10 @@ pub struct BerlivoApp {
     _single_instance: Option<()>,
     pub recent_events: Vec<(i64, String, String)>,
     hud_geometry: Option<(f32, f32, f32, f32)>,
+    /// UI-only timestamp for the 900 ms HUD "Done" settle.
+    hud_done_until: Option<Instant>,
+    /// UI-only edge detector for the previous HUD active state.
+    hud_prev_busy: bool,
 }
 
 impl BerlivoApp {
@@ -355,6 +359,7 @@ impl BerlivoApp {
         let meetings_dir = settings.meetings_dir(&paths);
         let meetings = MeetingStore::load(&meetings_dir);
         let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();
+        views::hud::set_command_sender(cmd_tx.clone());
         let (worker_tx, worker_rx) = std::sync::mpsc::channel();
         let bindings = hotkeys::default_bindings(&settings);
         let (hook_cfg, _hook_handle) = hotkeys::spawn_hook(
@@ -386,7 +391,6 @@ impl BerlivoApp {
             // kept as a parity toggle.
         }
         let usage_rollup = UsageRollup::load(&paths.local_dir.join("usage.json"));
-        let radio = radio::RadioArt::new(&cc.egui_ctx);
         let mut app = Self {
             paths,
             settings,
@@ -397,11 +401,9 @@ impl BerlivoApp {
             ui,
             dark: true,
             theme_initialized: false,
-            cmd_tx,
             cmd_rx,
             worker_rx,
             worker_tx,
-            radio,
             hook_cfg,
             state: EngineState::Idle,
             recorder: None,
@@ -443,6 +445,8 @@ impl BerlivoApp {
             _single_instance: None,
             recent_events: Vec::new(),
             hud_geometry: platform::work_area_logical(),
+            hud_done_until: None,
+            hud_prev_busy: false,
         };
         app.ui.selected_history = app.history.entries.first().map(|e| e.id);
         app.ui.meeting_selected = app.meetings.meetings.first().map(|m| m.id.clone());
@@ -452,6 +456,11 @@ impl BerlivoApp {
         app.warm_mic();
         if std::env::var("BERLIVO_SKIP_ONBOARDING").is_ok() {
             app.ui.onboarding_step = None;
+        }
+        // Developer-only: open the command palette for visual QA screenshots.
+        if let Ok(query) = std::env::var("BERLIVO_OPEN_PALETTE") {
+            app.ui.palette_open = true;
+            app.ui.settings_search = if query == "1" { String::new() } else { query };
         }
         if let Ok(pane) = std::env::var("BERLIVO_START_PANE") {
             app.ui.pane = match pane.trim().to_ascii_lowercase().as_str() {
@@ -598,9 +607,8 @@ impl BerlivoApp {
     // Theme
 
     pub fn apply_theme(&mut self, ctx: &egui::Context, force: bool) {
-        // The warm light "Got Wood?" wood kit is Berlivo's primary look:
-        // "System" resolves to Light. Dark oak is an explicit opt-in with the
-        // same embossed wood controls.
+        // Signal Studio installs its dark palette regardless of this choice;
+        // the setting is kept for compatibility with saved configuration.
         let chosen = if self.settings.labs.appearance {
             match self.settings.labs.appearance_theme.as_str() {
                 "dark" => true,
@@ -936,22 +944,6 @@ impl BerlivoApp {
             HudAction::Cancel => {
                 if self.state == EngineState::Recording {
                     let _ = self.stop_recording(true, false);
-                }
-            }
-            HudAction::ToggleLock => {
-                if let Some(meta) = &mut self.rec_meta {
-                    meta.locked = !meta.locked;
-                    let locked = meta.locked;
-                    self.toast(if locked {
-                        "Hands-free: press the shortcut again or click Stop when finished."
-                    } else {
-                        "Hold-to-talk: release the shortcut to finish."
-                    });
-                }
-            }
-            HudAction::ToggleRaw => {
-                if let Some(meta) = &mut self.rec_meta {
-                    meta.raw_mode = !meta.raw_mode;
                 }
             }
         }
@@ -3792,22 +3784,81 @@ impl BerlivoApp {
         ctx.request_repaint_after(repaint);
     }
 
-    /// Floating always-on-top tape-deck HUD rendered in its own transparent
+    /// Floating always-on-top Signal Studio HUD rendered in its own transparent
     /// immediate viewport while recording, transcribing or recording a meeting.
     fn render_hud(&mut self, ctx: &egui::Context) {
+        use views::hud::{HudModel, HudState};
+
+        // Developer-only preview of the clean bar (screenshots / visual QA):
+        // `BERLIVO_HUD_PREVIEW=rec|proc|done|idle|classic-...`.
+        let hud_preview = std::env::var("BERLIVO_HUD_PREVIEW").ok();
         let recording = self.state == EngineState::Recording;
         let transcribing = self.state == EngineState::Transcribing;
-        let meeting_only = self.meeting_recorder.is_some() && self.state == EngineState::Idle;
-        let visible = recording || transcribing || meeting_only;
-        if !visible
-            || matches!(
-                self.settings.general.indicator_position,
-                berlivo_core::settings::IndicatorPosition::Hidden
-            )
+        let meeting_recording = self.meeting_recorder.is_some();
+        let meeting_only = meeting_recording && self.state == EngineState::Idle;
+        let busy = recording || transcribing || meeting_recording;
+
+        // Start (and clear) a UI-only 900 ms "Done" settle after the engine
+        // returns to idle; engine state and worker logic stay untouched.
+        if self.hud_prev_busy && !busy {
+            self.hud_done_until = Some(Instant::now() + Duration::from_millis(900));
+        }
+        self.hud_prev_busy = busy;
+        let settling = match self.hud_done_until {
+            Some(until) if Instant::now() < until => true,
+            Some(_) => {
+                self.hud_done_until = None;
+                false
+            }
+            None => false,
+        };
+
+        if !(busy || settling || hud_preview.is_some())
+            || (hud_preview.is_none()
+                && matches!(
+                    self.settings.general.indicator_position,
+                    berlivo_core::settings::IndicatorPosition::Hidden
+                ))
         {
+            views::hud::hide(ctx);
             return;
         }
-        let elapsed = if recording {
+
+        let mut state = if recording || meeting_recording {
+            HudState::Recording
+        } else if transcribing {
+            HudState::Processing
+        } else if settling {
+            HudState::Done
+        } else {
+            HudState::Idle
+        };
+        // Preview tokens: any of `rec`, `proc`, `done`, `idle`, `classic`, `bottom`
+        // joined with `-` (e.g. `classic-rec`, `bottom-proc`, `classic-bottom-idle`).
+        let preview_tokens: Vec<&str> = hud_preview
+            .as_deref()
+            .map(|p| {
+                p.split(['-', ',', '+', ' '])
+                    .filter(|t| !t.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let has = |token: &str| preview_tokens.contains(&token);
+        if hud_preview.is_some() {
+            if has("rec") {
+                state = HudState::Recording;
+            } else if has("proc") {
+                state = HudState::Processing;
+            } else if has("done") {
+                state = HudState::Done;
+            } else if has("idle") || has("classic") || has("bottom") {
+                state = HudState::Idle;
+            }
+        }
+
+        let elapsed = if hud_preview.is_some() {
+            Duration::from_secs(14)
+        } else if recording {
             self.rec_started.map(|t| t.elapsed()).unwrap_or_default()
         } else if meeting_only {
             self.meeting_started
@@ -3816,46 +3867,34 @@ impl BerlivoApp {
         } else {
             self.last_recording_elapsed
         };
-        let live_tail = if meeting_only {
-            self.meeting_live_text.clone()
-        } else {
-            self.live_words.clone()
+        let classic = self.settings.labs.classic_indicator
+            || hud_preview
+                .as_deref()
+                .is_some_and(|p| p.contains("classic"));
+        let position = match hud_preview.as_deref() {
+            Some(p) if p.contains("bottom") => berlivo_core::settings::IndicatorPosition::Bottom,
+            Some(_) => berlivo_core::settings::IndicatorPosition::Top,
+            None => self.settings.general.indicator_position,
         };
-        let ppp = ctx.pixels_per_point().max(0.5);
-        let classic = self.settings.labs.classic_indicator;
-        let model = radio::HudModel {
-            recording,
-            transcribing,
-            meeting: meeting_only,
-            locked: self.rec_meta.as_ref().is_some_and(|m| m.locked),
-            raw_mode: self.rec_meta.as_ref().is_some_and(|m| m.raw_mode),
+        let model = HudModel {
+            state,
             elapsed,
-            level: if meeting_only {
+            level: if hud_preview.is_some() {
+                0.62
+            } else if meeting_only {
                 self.meeting_level
             } else {
                 self.level
             },
-            live_tail,
-            busy: self.busy_label.clone(),
             classic,
-            position: self.settings.general.indicator_position,
-            geometry: None,
-            dark: self.dark,
+            position,
+            geometry: self.hud_geometry,
         };
-        radio::render_hud(ctx, &self.radio, model, &self.cmd_tx);
-        // Pin the HUD in physical pixels over the primary work area top/bottom.
-        if let Some((left, top, work_w, work_h)) = self.hud_geometry {
-            let hud_w = if classic { 300.0 } else { 460.0 } * ppp;
-            let hud_h = if classic { 44.0 } else { 92.0 } * ppp;
-            let x = left + ((work_w - hud_w) * 0.5).max(0.0);
-            let y = match self.settings.general.indicator_position {
-                berlivo_core::settings::IndicatorPosition::Bottom => {
-                    top + work_h - hud_h - 34.0 * ppp
-                }
-                _ => top + 14.0 * ppp,
-            };
-            platform::move_window_by_title("Berlivo HUD", x.round() as i32, y.round() as i32);
-        }
+        // Same-frame HUD: the clean bar is painted in a private egui context,
+        // rasterised on the CPU and uploaded straight to the layered desktop
+        // window (per-pixel alpha shadow, zero readback latency, focusable
+        // for Enter/Space/Esc).
+        views::hud::render_hud(ctx, model);
     }
 
     fn handle_key_capture(&mut self, ctx: &egui::Context) {
@@ -3924,6 +3963,14 @@ fn normalize_layout_id(raw: &str) -> String {
 
 impl eframe::App for BerlivoApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Frameless main window: ask DWM for rounded corners once the window
+        // exists (Windows 11; no-op on Windows 10, retried until it applies).
+        let corner_id = egui::Id::new("berlivo-round-corners");
+        if !ctx.data(|d| d.get_temp::<bool>(corner_id).unwrap_or(false))
+            && platform::round_window_corners("Berlivo")
+        {
+            ctx.data_mut(|d| d.insert_temp(corner_id, true));
+        }
         self.handle_key_capture(ctx);
         self.handle_close_request(ctx);
         self.handle_commands(ctx);
@@ -3933,6 +3980,13 @@ impl eframe::App for BerlivoApp {
         ui::render(self, ctx);
         self.render_hud(ctx);
         self.post_frame(ctx);
+    }
+
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        // The main window's panels paint the studio backdrop across the whole
+        // viewport themselves, so a transparent clear is safe and keeps the
+        // frameless window corners composited cleanly.
+        [0.0, 0.0, 0.0, 0.0]
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

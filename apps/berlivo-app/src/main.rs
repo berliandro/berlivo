@@ -166,9 +166,15 @@ fn run(args: Args) -> anyhow::Result<()> {
         width: 64,
         height: 64,
     };
-    let (size, position) = centered_geometry(1200.0, 720.0);
+    // 1200 x 760 outer (frameless): the 40 px custom title bar sits above a
+    // 1200 x 720 content area, matching the previous effective page height.
+    let (size, position) = centered_geometry(1200.0, 760.0);
+    // Frameless main window: the app draws its own modern title bar (drag
+    // region + minimize / maximize / close controls) on the studio backdrop,
+    // so no dark or foreign OS chrome interrupts the light hardware world.
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Berlivo")
+        .with_decorations(false)
         .with_inner_size(size)
         .with_min_inner_size([1000.0, 600.0])
         .with_icon(icon)

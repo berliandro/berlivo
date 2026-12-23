@@ -10,26 +10,27 @@ multi-provider cloud harness: **Groq Whisper large-v3-turbo** and **Google
 Gemini Transcribe 1** (plus `gemini-3.5-transcribe`), with configurable routing
 and fallback.
 
-Berlivo's interface is a hand-built **"Got Wood?" wood kit**: a warm honey
-wood-plank surface (remade procedurally in code, design copy in
-`docs/design/wood-bg.svg`), raised pale-wood controls glued onto the surface
-with bevels, lips and soft shadows, and Rockwell Bold lettering burnt into the
-wood. The floating tape-deck HUD uses the same light-wood kit (a dark-oak theme
-with the same embossed craft is available in Settings). Also included: custom
-vector icons, tray menu, CLI, local API, MCP server for meetings, silent
-per-user installer and no-UAC self-updates.
+Berlivo's interface is the **"Berlivo Hardware UI"**: a modern-minimalist take on studio
+audio equipment — flat bead-blasted aluminum surfaces with visible grain and crisp 1px
+hairlines, glossy jet-black OLED glass, flat matte graphite controls and one record-red
+accent (`#fa4635`). It uses its own embedded type system, **Space Grotesk** + **Space Mono**
+(SIL OFL 1.1), and **Lucide** line icons (ISC) rendered as pure vector geometry in Rust — no
+new crates. The floating **clean Berlivo bar HUD** is a wordmark-free, shorter aluminum slab
+with a brass eyelet and OLED display, zero buttons or icons on the bar, and no colour strip.
+Also included: frameless window with a slim custom title bar, tray menu, CLI, local API, MCP
+server for meetings, silent per-user installer and no-UAC self-updates.
 
 - Living parity checklist vs Hex: [`docs/parity-checklist.md`](docs/parity-checklist.md)
 - Hex feature inventory studied from Hex 3.9.0: [`docs/hex-feature-inventory.md`](docs/hex-feature-inventory.md)
 - Architecture: [`docs/architecture.md`](docs/architecture.md)
 - Verified provider behaviour (Groq/Gemini, quota, A/B): [`docs/providers.md`](docs/providers.md)
 - Installer and updates: [`docs/installer.md`](docs/installer.md)
-- "Got Wood?" UI kit notes: [`docs/design/got-wood-ui.md`](docs/design/got-wood-ui.md)
-  (vector plank remake: [`docs/design/wood-bg.svg`](docs/design/wood-bg.svg))
+- Berlivo Hardware UI specification: [`docs/design/DESIGN.md`](docs/design/DESIGN.md)
+  (retired wood kit notes: [`docs/design/got-wood-ui.md`](docs/design/got-wood-ui.md))
 
 ![Berlivo Dictate pane](docs/screenshots/dictate.png)
 
-Floating tape-deck HUD captured over another window (light wood kit):
+Floating clean Berlivo bar HUD (recording / transcribing; no controls on the bar):
 
 | Recording | Transcribing |
 | --- | --- |
@@ -109,12 +110,15 @@ At least one key is required. For the mixed-language route, configure both.
   Cancel in any mode).
 - If Berlivo's own window is focused, dictated text lands in the **Scratchpad**
   on the Dictate page.
-- A **clickable floating wood tape-deck HUD** (460×92, or the classic 300×44
-  slim bar) appears at the top/bottom centre while recording, transcribing or
-  recording a meeting: VU meter, REC/FREE/PROC/MEET state, burnt 7-seg counter,
-  waveform, live transcript tail, raised STOP / CANCEL keys, hands-free slide
-  switch and RAW checkbox. Clicking it restores your app's focus before paste;
-  Esc cancels and Enter/Space stops while it has focus.
+- A **floating clean Berlivo bar HUD** (416×152 surface: 350.7×72 wordmark-free bar + soft cast
+  shadow; or the 304×108 compact classic bar) appears at the top/bottom centre while recording,
+  transcribing or recording a meeting: bead-blasted aluminum slab, brass eyelet and an OLED
+  display with the live waveform, pulsing record dot, Space Mono timer (`00:14`) and centre line.
+  It is rendered in the same frame (a CPU-rasterised egui bar uploaded straight to a layered
+  window, no readback lag) with real per-pixel transparency, so the bar and its feathered shadow
+  float over any app. The clean bar has **no buttons, icons, knobs or sliders** and never steals
+  focus when it appears; click the bar to focus it and press Enter/Space to finish or Esc to
+  cancel, or use the dictation/cancel shortcuts and the hardware keys on the Dictate deck.
 - **Screenshot:** F9 (full screen PNG; Capture adds a countdown, copy-only mode
   and a recent-captures history).
 
@@ -122,7 +126,7 @@ At least one key is required. For the mixed-language route, configure both.
 
 | Pane | What it does |
 | --- | --- |
-| **Dictate** | Carved VU/knob/REC deck with burnt 7-seg counter, route preview (primary + fallback), language, smart code-switching, raw toggle, last transcript (Final/Raw, copy/paste), scratchpad, recent dictations, stats strip, call-detected banner. |
+| **Dictate** | Control deck: the clean bar with live waveform/timer, graphite transport keys (record-red primary), Clean/RAW hardware switch, large matte-aluminum Input Sensitivity knob with radial dial, small graphite Tone Volume trim knob, route preview (primary + fallback), language, smart code-switching, last transcript (Final/Raw, copy/paste), scratchpad, recent dictations, stats strip, call-detected banner. |
 | **History** | Search/rank history, split list + detail, final vs raw, copy/paste, playback of kept audio, re-transcribe with current model, "Fix output…" learned corrections, copy kept audio as a file, rewrite with current mode, stats with rollup outliving retention, kept cancelled words, two-step clear. |
 | **Vocabulary** | Terms + "sounds like" spellings, boost levels, CSV import/export (Labs), sent to Gemini `custom_vocabulary` and Groq prompt, local post-replacement. |
 | **Modes** | Global + app/site-scoped modes, `heard => wanted` corrections, built-in + custom `js:`/`ts:`/`cmd:` transformations, per-mode speech model/language, AI rewrite (prompt/model/cutoff/neutral/prompt style), instant "Try it" preview. |
@@ -133,8 +137,8 @@ At least one key is required. For the mixed-language route, configure both.
 | **Settings** | Flat grouped settings: shortcuts + recorder, audio (duck/mute/pause, sensitivity, release tail, 8 synthesized sound sets), output/cleanup (Chinese script, smart spacing), history, startup/theme, updates, local API, Ctrl+K search palette. |
 | **About** | Update check + one-click install & restart, What's new, Activity log, parity summary, credits, data paths, shortcut reference, logs folder, onboarding replay. |
 
-Other features: warm light "Got Wood?" theme primary with an opt-in dark oak
-theme, tray menu (Show, Start/stop dictation, Paste last, Quit), close-to-tray,
+Other features: one light hardware universe (bead-blasted aluminum, OLED glass,
+graphite controls, record-red accent), tray menu (Show, Start/stop dictation, Paste last, Quit), close-to-tray,
 onboarding overlay, launch at login, single-instance handling, warm microphone
 pre-roll (320 ms) and release tail, double-tap-only mode, shared-shortcut
 pass-through, keyboard-layout and per-app model switching, keep cancelled
@@ -256,22 +260,18 @@ Release assets to upload for a version:
 4. `berlivo-setup.exe` (for new installs)
 5. Optional: `Berlivo-<version>-windows-x64.zip`
 
-**Current status:** [v0.1.0 is published](https://github.com/berliandro/berlivo/releases/tag/v0.1.0)
-with all five assets above (GitHub-computed SHA-256 digests and
-`SHA256SUMS.txt`). Verified live on 2026-12-18:
+**Current status:** [v0.3.0 is published](https://github.com/berliandro/berlivo/releases/tag/v0.3.0)
+with all five assets above (`berlivo-app.exe`, `berlivo.exe`, `berlivo-setup.exe`,
+`Berlivo-0.3.0-windows-x64.zip`, `SHA256SUMS.txt`).
 
-- `berlivo check-for-updates --json` returns `0.1.0` → up to date.
-- `tests/live_updates.rs` checks the real GitHub Release as version `0.0.9`,
-  downloads `berlivo-app.exe` (8,180,224 bytes) and `berlivo.exe` (3,627,008
-  bytes), verifies both checksums and confirms Windows PE headers.
-- The helper swap was exercised on staged binaries in temp targets
-  (`__apply-update` → both files replaced, backup removed, launch invoked).
-- A local mock release server test covers check → semver compare → downloads →
-  checksum mismatch refusal → swap.
-
-The remaining unexercised path is clicking **Install & restart** in the app
-against a release newer than the installed build; publish a v0.1.x+1 release to
-try it live.
+- v0.3.0 is the **Berlivo Hardware UI** release: flat modern-minimal textured surfaces, embedded
+  Space Grotesk + Space Mono type, Lucide icons, frameless custom title bar, and a same-frame
+  CPU-rasterised floating clean-bar HUD (wordmark-free, shorter, no colour strip, cleaned light
+  reflection; click to focus then Enter/Space/Esc).
+- Workspace tests, fmt check, clippy and the release installer build pass; `berlivo --version`
+  and `berlivo-setup --version` report `0.3.0`.
+- The updater verifies `SHA256SUMS.txt` (generated by `scripts\release.ps1`) before swapping
+  binaries; `gh release create v0.3.0` publishes the same five assets as v0.2.0 and v0.1.0.
 
 ## Build and test
 

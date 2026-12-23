@@ -27,13 +27,13 @@ pub enum HotkeyKind {
     DoubleTap,
 }
 
-/// Buttons pressed on the floating tape-deck HUD.
+/// Transport actions emitted by the floating HUD window: the clean bar has no
+/// buttons, but while focused it accepts Enter/Space to finish and Esc to
+/// cancel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HudAction {
     Stop,
     Cancel,
-    ToggleLock,
-    ToggleRaw,
 }
 
 /// Commands consumed by the GUI thread on every frame.

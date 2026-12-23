@@ -31,6 +31,23 @@ privacy policies apply to audio and text sent to them:
 - Groq API (`whisper-large-v3-turbo`, `whisper-large-v3`, `openai/gpt-oss-20b`)
 - Google Gemini API (`gemini-transcribe-1`, `gemini-3.5-transcribe`, `gemini-3.5-flash-lite`)
 
+## Typefaces
+
+Berlivo embeds the following SIL Open Font License 1.1 typefaces under
+`apps/berlivo-app/assets/fonts/` (licence texts ship alongside the font files):
+
+- **Space Grotesk** (Regular, Medium, Bold) by Florian Karsten, based on Space
+  Mono by Colophon Foundry — <https://github.com/floriankarsten/space-grotesk>
+  — SIL Open Font License 1.1.
+- **Space Mono** (Regular, Bold) by Colophon Foundry for Google Fonts —
+  <https://github.com/googlefonts/spacemono> — SIL Open Font License 1.1.
+
+## Icons
+
+Interface icons are **Lucide** (ISC License), Copyright (c) Lucide Icons and
+Contributors — <https://github.com/lucide-icons/lucide>. The SVG sources and
+licence text ship under `apps/berlivo-app/assets/icons/lucide/`.
+
 ## Rust crates
 
 Berlivo is built on open-source crates from crates.io (MIT / Apache-2.0),

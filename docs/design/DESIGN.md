@@ -1,388 +1,355 @@
-# DESIGN.md — Berlivo design system
+# DESIGN.md — Berlivo Hardware UI (v2, modern-minimal foundation)
 
-Source of truth for the dark-walnut & brushed-brass UI. Product truth lives in `PRODUCT.md`.
-Where the older references (`got-wood-ui.md`, `radio-brief.md`) conflict with this file, this file
-wins: the current build is a dark walnut cabinet, not the pale "Got Wood?" kit.
+Authoritative visual specification for the Berlivo desktop app and its floating bar HUD. Product
+truth lives in `PRODUCT.md`; this file owns the look, the type, the foundation and the component
+contract.
 
----
+Source of truth for values: `apps/berlivo-app/src/app/hardware/tokens.rs`. Reusable primitives
+live in `apps/berlivo-app/src/app/hardware/` and are re-exported through `theme.rs` +
+`views/common.rs`. Embedded typefaces and icons live under `apps/berlivo-app/assets/`.
 
-## 1. Identity
-
-A studio-hardware voice workstation: a dark-walnut instrument case with brushed-brass trim,
-parchment lettering, oxblood record/danger keys and amber machine readouts. It should read as one
-solid cabinet with a few carved controls, not as a stack of decorated cards. The work is precise and
-quiet; ornament is material, not decoration.
-
-Mode: **Operate**. Scanability, consistency, stable density and the real usage scene lead.
+Mode: **Operate** (desktop workstation). Scanability, consistency and the real usage scene lead.
 
 ---
 
-## 2. Surface hierarchy (exactly three levels)
+## 1. The world
 
-| Level | Role | Treatment |
+**Berlivo Hardware UI** is studio audio hardware seen through a modern-minimalist lens: quiet
+studio-gray backdrop, flat bead-blasted aluminum surfaces with visible grain texture, crisp 1px
+hairlines, glossy jet-black OLED glass, matte graphite controls and one record-red accent
+(`#fa4635`). It should read like a clean Braun / Dieter Rams / modern audio instrument — **not**
+skeuomorphic "cheap 3D" depth.
+
+**Foundation rule (v2).** Boxes, cards, tabs, wells and buttons are flat: solid tone + grain
+texture + one hairline border. No embossed bevel bands, no inner-shadow rings, no diagonal "3D"
+card gradients, no stacked contact shadows on in-window surfaces. Depth is expressed by tone
+(card lighter than backdrop, well darker) and by hairline borders only. Cast shadows survive only
+on truly floating objects (hero bar display, HUD, command palette, onboarding modal, toast) and as
+the rail slab's contained soft shadow.
+
+**Type + icon identity.** Berlivo uses its own embedded type system — **Space Grotesk**
+(proportional companion designed for readability, keeping the retro 1960s–70s grotesque quirks)
+for the brand, headings, body and uppercase labels, and **Space Mono** (1960s–70s geometric
+display/terminal heritage, dotted zero) for readouts, metadata and keycaps. Icons are **Lucide**
+(24×24 modern-minimal line icons, ISC License) shipped as SVG files and parsed into vector
+strokes at runtime.
+
+### The one rule that keeps the bar clean
+
+> **The clean bar surface has ZERO buttons, ZERO icons, ZERO knobs and ZERO sliders.**
+
+The bar is a pure display object. Its surface shows only: aluminum slab + frame + grain, brass
+eyelet, optional solid `BERLIVO` wordmark (in-app Dictate hero bar only; the floating HUD is
+wordmark-free), OLED glass + soft gloss, waveform + centre line, record dot + glow, mono readout,
+cast shadow. The old multi-colour OLED strip is retired. Interaction belongs to the app around
+the bar (global hotkeys; focused-HUD Enter/Space/Esc transport).
+
+### Allowed component set per surface
+
+| Surface | Allowed | Forbidden |
 | --- | --- | --- |
-| 1 | **Cabinet backdrop** | Calm dark walnut plank wall (`draw_wood_backdrop`, existing planks). Low contrast, non-competing. No text on it except chrome directly overlaid with its own slab/well. |
-| 2 | **Primary slab** | Seamless, un-planked dark walnut for major view containers (`walnut_for(...).slab` via `carved_panel_shapes`). No plank lines inside a card. No pale or grey sheen band across the header/title row. |
-| 3 | **Recessed well** | `#110B07` sunken well with inner top/left shadow and a 1px bottom/right `#5C3E2B` rim (`recessed_well_shapes`). Used for inputs, editors, lists, transcripts, counters, tracks. |
-
-Rules:
-
-- A view uses level 1 as ground, at most one level-2 slab for its main container, and level 3 inside
-  it. Do not stack slab A inside slab B inside slab C.
-- Sub-sections inside a slab are separated by **hairlines**, not new slabs.
-- The well is the only place body text sits on a dark flat ground; the slab is for chrome and
-  headings.
-- Never draw a plank texture inside a card or behind small text. Planks belong to the cabinet.
+| **Clean bar surface** (HUD, Dictate hero) | aluminum slab + frame + grain, brass eyelet, solid `BERLIVO` wordmark (in-app hero only), OLED glass + soft gloss + subtle glass rim highlight, waveform + centre line, record dot + glow, Space Mono readout, cast shadow | **zero buttons, zero icons, zero knobs, zero sliders**, colour strip, menus, toggles, chips, emoji, extra text, bright outline stacks |
+| **Control deck** (Dictate deck; hardware controls anywhere) | large matte-aluminum rotary knob + radial dial, small matte dark trim knob, flat recessed sliders with flat graphite thumbs, flat graphite keys, flat record-red primary key, indicator dots, OLED readouts, flat hairline seams, brass eyelet | stacked bevel rings, bottom lips, heavy contact shadows, glossy chrome knobs, accent-filled toggle tracks |
+| **App chrome** (rail, header, lists, settings, cards) | quiet studio gradient, flat aluminum cards/slabs (tone + grain + hairline), flat darker wells, graphite micro-keys, Space Grotesk labels, Space Mono captions, Lucide icons, single accent `#fa4635` | embossed/gradient cards, inner-shadow wells, drop-shadowed white cards, purple/blue gradients, multi-accent palettes, icon packs mixed together |
 
 ---
 
-## 3. Screw discipline
+## 2. Tokens
 
-Brass corner screws are allowed **only** on primary standalone hardware cabinets, at most **1–2
-focal frames per screen** (e.g. the Dictate recorder deck, the HUD shell).
+### 2.1 Color
 
-No screws on: list rows, sub-sections, individual toggles (Labs), nested cards, repeated stacked
-panels, modals, toasts, the command palette, or settings groups.
-
-Implementation: `carved_panel_shapes(..., with_screws)` keeps its size gate, but callers must pass
-`true` only from a `with_screws(rect, is_primary_frame)` gate. Default is `false`; `card()` must not
-hard-code `true` (`ui.rs:330`).
-
----
-
-## 4. Typography & contrast
-
-### Ink
-
-| Token | Hex | Use |
-| --- | --- | --- |
-| Primary ink | `#F5E9D6` | headings, selected nav, primary text |
-| Secondary / muted | `#CCB69B` | descriptions, metadata, inactive nav |
-| Hint / placeholder | `#A89176` | placeholders, disabled hints, micro-captions |
-| Text on brass | `#1B1007` | labels on brass CTA/plates |
-
-Contrast (computed from sRGB hex, not measured in the running app): `#F5E9D6` on `#2D1B11`
-≈ 13.9:1, `#CCB69B` ≈ 8.4:1, `#A89176` ≈ 5.5:1, `#1B1007` on `#B58942` ≈ 5.9:1. Muted text must stay
-≥ 4.5:1 against walnut; hint ink is for short hints only, never body copy. Verify at runtime.
-
-### Scale (one purpose per step)
-
-| Role | Face | Size / weight |
-| --- | --- | --- |
-| Page Title | slab ("slab" family) | 26–28, regular |
-| Section Heading | slab | 15 |
-| Row Label | proportional | 13, medium |
-| Body / Prose | proportional | 13.5 |
-| Metadata / Caption | proportional | 11 |
-| Micro-label / readout | slab caps, tracking 0.8 | 9.5–10.5 |
-
-Do not use more than these six roles. The old 35px title is retired.
-
-### Measure
-
-Reading text (prose, descriptions, transcripts, About, Settings, Capture, notes) is **60–75ch**.
-Enforce on the container with `ui.set_max_width(...)` (≈ 560–660 px at 13.5 px), not per-label
-hacks. Transcripts: 65–72ch. Long file paths are captions with middle ellipsis, not prose.
-
----
-
-## 5. Layout & rows
-
-- 4-base spacing scale: 4 / 8 / 12 / 16 / 24 / 32.
-- Page padding: 28 horizontal, 16 top, 24–32 bottom. Every scroll area ends with 24 px of padding.
-- **Form/list rows:** max width 760–880 (default 840), or a left-aligned content column with a
-  consistent control rail (labels flexible, controls in a fixed 260–320 rail). Never stretch a
-  toggle or button 900 px away from its label.
-- **Hairline:** 1px `#B58942` at 18–25% alpha for row dividers. The 3-row brass inlay
-  (`draw_brass_divider`) is reserved for hardware seams, not ordinary rows.
-- Radii: 2 keys, 4 slabs/wells/inputs, 6 pills/segments, 8 HUD shell max; circles for knobs/lamps.
-  Retire 10/12/18.
-- Cards are not the default grouping device. Prefer proximity, headings and hairlines; a slab must
-  earn its place.
-
----
-
-## 6. Color & state
-
-| Role | Value |
+| Group | Tokens |
 | --- | --- |
-| Brass mid / hi / lo | `#B58942` / `#E2BD74` / `#63461D` |
-| Oxblood record / danger | `#7A2E28`, hover `#A84A3C`; muted oxblood button gradient `#6E2C24 → #381410` |
-| Amber machine state | `#F5A623`, core `#FFC96B` |
-| Success | lamp only (`#6FCF67`); text success uses muted patina |
-| Hairline | rgba(181, 137, 66, 46–64) |
+| Studio backdrop | `STUDIO_BG_0 #c5c8cb`, `STUDIO_BG_1 #cfd1d4`, `STUDIO_BG_2 #d2d4d7`, shadow ink `#050607` |
+| Flat surfaces | card `SURFACE_CARD #d7d9db`, floating `SURFACE_FLOATING #dcdee0`, well `SURFACE_WELL #bfc2c5`, well hover `#b8bbbe`, hairline ink `SURFACE_BORDER_INK #2f353c` (15–17% alpha), seam alpha 13% |
+| Flat graphite controls | fill `#34383d`, hover `#3e4349`, pressed `#272b30`, label `#cfd3d7`, dark border `#0d0f12` ~72% |
+| Record-red key | fill `#fa4635`, hover `#ff5544`, pressed `#e43c2b`, ink `#160806` |
+| Toggle light thumb | `THUMB_LIGHT #eef0f1` |
+| OLED glass | bezel `#030405`, glass `#0b0c0e`, inner border `#1c1e22`, rim arc `#fbfcfc`, gloss tint `#ffffff` max 11% plateau |
+| Ink on glass | waveform `#f6f7f8`, readout `#f2f3f4`, centre line `#ffffff` 27%, record dot `#fa4635`, glow `#ff4a36` |
+| Brass eyelet | silver `#dfe1ea → #c6c8d2 → #8f929c`, gold `#876d3c / #957a44 / #a2864c / #c4a666 / #dcc488`, specular `#f6e8b6`, cream `#fbf1ca`, recess `#4a3d25`, bore `#050505` |
+| Signal / status | ok `#5fa37a`, amber `#d99f4e`, danger `#a82a1f`, lamps `#ff5a43` / `#fb4635`, lamp off `#2c2f33` |
+| Ink on aluminum | `TEXT_PRIMARY #23272c`, `TEXT_SECONDARY #2f353c`, `TEXT_MUTED #3a4047`, label ink `#3e444c` |
+| Legacy kit tokens | The old bevel/gradient/strip tokens remain in `tokens.rs` for kit compatibility; the UI no longer paints bevel bands, diagonal card gradients or the OLED colour strip. |
 
-State rules:
+**Accent budget:** one accent — record red `#fa4635`: the record lamp/dot, the active nav bar,
+the single record-red primary key per view/deck, focus rings, and the ON-state of nothing else
+(toggles are monochrome). No other multi-colour elements remain; the OLED colour strip is retired.
 
-- **One primary brass CTA per view.** Secondary = wood key. Tertiary = ghost text. Destructive =
-  muted oxblood, never bright red.
-- **Active sidebar nav** = 3px warm brass left indicator + soft amber tint + bright parchment text.
-  Never a solid gold slab.
-- **Status discipline:** exactly ONE global READY indicator, top-right header. No second READY in
-  the hero, sidebar or content. Quiet inline metadata replaces badge walls; a state pill is allowed
-  only when it carries new information (e.g. REC time) and never repeats the header.
-- Selected filters/tabs are not CTAs: use the segmented style (recessed brass rim + amber tint),
-  never the brass CTA fill.
+**Alpha note (egui 0.31):** `with_alpha` computes sRGB-premultiplied colors (egui blends in gamma
+space). Never hard-code linear-premultiplied colors in widgets.
+
+### 2.2 Radius scale & nested rounding
+
+| Token | px | Use |
+| --- | --- | --- |
+| `RADIUS_XS` | 4 | keycaps, micro tags, index badges |
+| `RADIUS_SM` | 8 | controls: keys, chips, wells, nav plates, inputs, thumbs |
+| `RADIUS_MD` | 14 | selected cards, popovers |
+| `RADIUS_LG` | 24 | cards, rail slab, modals, palette, toast |
+| `RADIUS_XL` / `2XL` / `3XL` | 45 / 74 / 86 | OLED glass / housing / bar outer left corners at reference scale |
+| bar right end | 108 | right corners, concentric with screen r 74 |
+
+**Nested rounding:** `inner_radius = max(RADIUS_XS, outer_radius − inset)`.
+
+### 2.3 Spacing & shell metrics
+
+`S2, S4, S6, S8, S12, S16, S20, S24, S32, S40`. Page padding 28 sides / 16 top / **0 bottom** —
+the main ScrollArea runs to the bottom edge of the window (no cut-off bottom strip; each pane
+still ends its scroll content with 24 px breathing room). Rail panel 252 wide, slab inset 16
+(contained shadow fades before the window edge); card padding 16; row gap 12; section gap 24;
+custom title bar 40 high.
+
+### 2.4 Typography & icons (chosen system)
+
+| Role | Face | Notes |
+| --- | --- | --- |
+| **Brand wordmark** | Space Grotesk Bold, uppercase, solid ink (`title::paint_title`) | `BERLIVO` fitted to its rect. Used on rail, in-app hero bar, About, onboarding, title bar wordmark. No outline/vector-path lettering remains. |
+| **Body / headings** | Space Grotesk Regular (400) and Bold (700), Space Grotesk Medium (500) for labels | 24 page title, 17–20 card/header titles, 13.5–14 body, 12.5 secondary, 11.5 hints. |
+| **Uppercase labels** | Space Grotesk Medium uppercase, tracking +8% (`label_font`, `engraved_label`) | Field labels 10, hardware keys 10–14, chips 10, group captions 9–10, dial numerals. |
+| **Readouts / metadata** | Space Mono Regular + Bold (dotted zero) | OLED readouts, timers, captions, keycaps, metadata. |
+| **Icons** | Lucide 24×24 line icons (ISC), `icons.rs` | SVG sources in `apps/berlivo-app/assets/icons/lucide/` + `LICENSE`; parsed once into flattened vector polylines, stroked at ~2.15/24 grid units. `Icon::Record` is a solid record dot. |
+
+Embedded font files: `apps/berlivo-app/assets/fonts/` — `SpaceGrotesk-Regular.ttf`,
+`SpaceGrotesk-Medium.ttf`, `SpaceGrotesk-Bold.ttf`, `SpaceMono-Regular.ttf`,
+`SpaceMono-Bold.ttf`, plus `OFL-SpaceGrotesk.txt` and `OFL-SpaceMono.txt` (SIL OFL 1.1). egui's
+bundled faces remain as glyph fallbacks.
 
 ---
 
-## 7. Component primitives (to be provided in `wood.rs`)
+## 3. Foundation materials (`hardware/materials.rs`, `hardware/paint.rs`)
 
-These are the contract later implementation passes build against. None of them exist yet except the
-private danger button; `with_screws` exists only as the size gate at `wood.rs:624`.
+- **Studio backdrop (`studio_background`)**: horizontal `#c5c8cb → #cfd1d4 → #d2d4d7`, subtle top
+  wash, bottom 5.5% shade, bottom-left vignette, top-right glint. Painted per panel and clipped so
+  rail and page join seamlessly.
+- **Flat aluminum card (`module_panel_shapes`)**: solid `SURFACE_CARD` fill + tiled procedural
+  grain (opaque white/dark speckles tinted by vertex alpha, 128 px tile) + one 1px inside hairline
+  `rgba(#2f353c, 0.15)`. No gradient, no bevel bands, no cast shadow. `floating_panel_shapes` adds
+  the feathered floating shadow (peak 0.060, spread 18 px, outer alpha 0) over `SURFACE_FLOATING`.
+  `rail_panel_shapes` uses a contained shadow (peak 0.060, spread 8 px, offset (-0.4, 2.2)).
+- **Flat well (`well_shapes`)**: solid `SURFACE_WELL` (+ grain when painted with a Context) +
+  1px hairline (17% normal, 30% hover); focus = 1.6 px record-red border. No inner shadows,
+  gradients or bounce highlights.
+- **Seams (`seam_h` / `seam_v`)**: single 1px flat hairline `rgba(#2f353c, 0.13)` (no embossed
+  dark+light pair).
+- **Flat graphite keys (`graphite_key_cap`, `materials::key_reflections`)** and record-red keys
+  (`key.rs`): solid fill (hover lighter, pressed darker) + grain + a soft right-side light
+  reflection band + one dark 1px border. `key_reflections` is a gentle sheen toward the right
+  edge (max alpha ~0.12–0.17 on graphite, ~0.15–0.20 on record red); no bevel rings, bottom lips
+  or contact shadows. Focus uses a 1px inner cream ring.
+- **Knobs / eyelet / lamps**: kept as reference hardware objects — matte aluminum knob with
+  radial dial and grain, matte dark trim knob with knurled ring, brass eyelet, tiny LED dots.
+- **Procedural grain**: 128×128 texture generated once per egui context and cached. No raster
+  assets ship in the repo.
 
-```rust
-pub fn draw_hairline_row_divider(painter: &Painter, x0: f32, x1: f32, y: f32);
+---
 
-pub fn draw_segmented_tab_bar(
-    ui: &mut Ui, id: &str, options: &[(&str, bool)],
-) -> Option<usize>; // selected = recessed brass rim + amber tint, not CTA gold
+## 4. Components
 
-pub fn draw_brass_slider(
-    ui: &mut Ui, value: &mut f32, range: std::ops::RangeInclusive<f32>,
-) -> egui::Response; // dark recessed groove, amber active span, machined knurled brass thumb
+| Component | Module | Notes |
+| --- | --- | --- |
+| **Clean bar** | `hardware/bar.rs` | `bar::paint` (full reference bar with solid wordmark, in-page hero) and `bar::paint_hud` (wordmark-free shorter HUD slab). No control slots. OLED content scales with the glass (no minimum floor) so shorter slabs stay complete. Right rim uses one soft satin sheen; no hard white specular line or corner arc. |
+| **OLED** | `hardware/oled.rs` | 48-bar waveform + glow, centre line, record/off/busy lamp, Space Mono readout, soft diagonal gloss wash (11% plateau). Reflection is one quiet rim highlight on the glass's lit right corners (top 42%, bottom 20%); no bright arcs on the outer housing. Without the retired colour strip the waveform and centre line span the full glass width (up to 28·k pitch, 38·k right margin). `paint_mini_glass` + `paint_wave_bars` for mini meters; `paint_glass_readout` for the rail route plate. |
+| **Brass eyelet** | `hardware/eyelet.rs` | 120-unit kit geometry scaled by `outer_radius / 52`. |
+| **Indicator lamp** | `hardware/lamp.rs` | Lit: small radial halo + core; unlit: matte lens. Inline status chips use a flat solid 3px dot. |
+| **Keys / buttons** | `hardware/key.rs`, `common::button` | Flat Graphite / Record / Danger keys; `primary_button`, `secondary_button`, `danger_button`, `ghost_button` (quiet flat wash). |
+| **Chips** | `common::hardware_chip` | Selected = flat graphite pill; unselected = flat well plate. |
+| **Toggles** | `theme::toggle` | Flat monochrome capsule: OFF = well track + graphite thumb; ON = graphite track + light aluminum thumb. No accent track/dot. |
+| **Segmented selector** | `theme::segmented` | Flat well track with the selected segment as a flat graphite pill (subtle right sheen). |
+| **Sliders** | `hardware/slider.rs` | Horizontal settings slider: flat recessed capsule track + thin centre line + flat graphite pill thumb; drag / click / arrows / Home/End. |
+| **Large knob** | `hardware/knob.rs` | `knob::large(ui, &mut value, diameter, show_dial)`; matte aluminum disc + grain, raised ridge aligned to the 1..40 dial, matte trough/highlight, ticks and numerals. |
+| **Trim knob** | `hardware/knob.rs` | `knob::trim(ui, &mut value, radius)`; matte dark cap, knurl band, pointer and dot ring. |
+| **Keycap** | `theme::keycap` | Flat graphite chip with Space Mono legend. |
+| **Panels / seams** | `hardware/panel.rs`, `common::card` | Flat shadowless aluminum cards radius 24, padding 16; single-line seams. |
+| **Icons** | `icons.rs` | Lucide SVG files parsed at first use and cached. Pane mapping: mic, rotate-ccw-clock, book-open, sliders-horizontal, users, camera, cpu, flask-conical, settings, info; actions: copy, trash, chevron-down, arrow-up, arrow-down, refresh-cw; record dot. |
 
-pub fn draw_subtle_nav_active(painter: &Painter, rect: Rect); // 3px brass bar + low-alpha amber tint
+### Control states
 
-pub fn draw_keycap(ui: &mut Ui, text: &str);
-pub fn draw_secondary_button(ui: &mut Ui, text: &str) -> egui::Response;
-pub fn draw_danger_button(ui: &mut Ui, text: &str) -> egui::Response; // make existing private one public
+- hover: lighter flat fill / darker hairline (no layout shift);
+- pressed: darker flat fill, keys translate 1 px down;
+- focus: 1px inner cream ring on graphite keys, record-red hairline on light wells;
+- disabled: matte well veil + 45% label, no glow.
 
-pub fn draw_input_well(
-    ui: &mut Ui, add: impl FnOnce(&mut Ui),
-) -> egui::Response; // #110B07, focus ring #E2BD74, inner padding, clipping protection
+---
 
-pub fn with_screws(rect: Rect, is_primary_frame: bool) -> bool; // true for 1–2 focal frames only
+## 5. The floating recording HUD
+
+`views/hud.rs` presents the clean bar with real per-pixel desktop transparency, including the
+feathered `#050607` cast shadow, floating over any app.
+
+**Wordmark-free, shorter bar.** The floating HUD drops the logotype bay: slab = eyelet cap +
+right-anchored OLED + right rim (`HUD_BODY_W = 2052.5` reference units). Default surface
+**416×152** logical points with body **350.7×72** at `(54, 6)`; classic compact surface **304×108**
+with body **253.3×52** at `(40, 4)`. Margins contain the full shadow field (left band 288s,
+bottom drop 392s, right 40s, top 10s), so the feather fades to alpha 0 on all four bitmap edges.
+Shadow strength: HUD 0.56, in-app hero bar 0.48 of the reference field (soft floating shadow).
+The colour strip is not drawn on any bar.
+
+**Same-frame compositing — no readback latency.**
+
+1. On every root frame while the HUD is live, `views/hud_soft.rs` (`SoftHud`) paints the bar in a
+   private `egui::Context` (embedded fonts installed), tessellates it and rasterises the meshes
+   on the CPU into a premultiplied sRGB RGBA bitmap at `round(size × ppp)` physical pixels. The
+   rasteriser mirrors `egui_glow`: gamma-space vertex × texture multiply, premultiplied alpha
+   (`rgb = src + dst·(1−srcA)`, `a = srcA·(1−dstA) + dstA`), linear texture filtering with
+   clamp/repeat wrap, pixel-rounded scissors and a half-open fill rule. The context, font atlas
+   and grain texture stay warm between recordings.
+2. The bitmap is uploaded in the same call via `UpdateLayeredWindow` to a layered popup
+   (`WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST`, 32bpp DIB, `ULW_ALPHA`). No off-screen
+   viewport, no screenshot readback pass: state and timer changes appear in the frame that
+   produced them.
+3. Position: centred on the primary work area; top `work.top + 2·ppp` or bottom
+   `work.bottom − surface − 6·ppp`.
+4. While inactive (`!busy && !settling`) the window is hidden (`views::hud::hide`); the renderer
+   stays warm.
+
+Content: OLED readout `MM:SS` (`H:MM:SS` from one hour) in Space Mono, record dot pulsing at
+1.6 s while recording, off-white busy dot + shimmering bars while transcribing, solid red dot +
+reference silhouette on Done, off lens + silhouette on Idle; waveform + centre line span the glass
+(no colour strip).
+
+The HUD is a **pure display bar**: no buttons, icons, knobs or sliders. It appears with
+`SW_SHOWNOACTIVATE` so it never steals focus; clicking the bar focuses it, and while focused
+Enter/Space finish a recording and Esc cancels (WndProc posts `AppCommand::Hud(Stop | Cancel)`).
+Global shortcuts and the Dictate deck keys work everywhere else. Verified end-to-end in a real
+recording: Start dictation → HUD Recording with running timer over another window → click HUD bar
+(foreground = `Berlivo HUD`) → Enter/Space stop → Processing/Done → hidden after settle.
+
+Developer preview: `BERLIVO_HUD_PREVIEW=rec|proc|done|idle` plus optional `classic` / `bottom`
+tokens joined with `-`.
+
+---
+
+## 6. Shell and views
+
+- **Frameless window + custom title bar**: main window undecorated
+  (`ViewportBuilder::with_decorations(false)`), default **1200×760** outer = 40 px title bar +
+  1200×720 content (minimum 1000×640). Title bar: three-bar acoustic mark with record-red centre,
+  `Berlivo` wordmark, mono `CLOUD VOICE HARNESS` tagline, drag region (`StartDrag`; double-click
+  toggles maximize), minimize / maximize-restore / close controls (hover plate, accent-red close,
+  hide-to-tray flow), 2 px seam below, 1 px window border when not maximized; DWM rounded corners
+  via `platform::round_window_corners`.
+- **Backdrop**: quiet studio gradient; **rail**: flat bead-blasted slab inset 16 px in the 252 px
+  rail panel (radius 24) with a contained soft shadow; solid Space Grotesk `BERLIVO` wordmark +
+  tracked Space Mono tagline; mini OLED route plate + keycap; nav sections `WORKSPACE` /
+  `CONFIGURE`; selected item = flat well plate + crisp record-red indicator bar + bold label;
+  Lucide pane icons; version/word count at the bottom.
+- **Header**: 24 px bold page title + 12 px secondary subtitle; the global READY status plate is
+  removed — only the optional ghost `Update available` action sits on the right; single-line
+  seam below. (Live engine state remains in the Dictate deck header and HUD.)
+- **Main scrolling area**: fills to the bottom edge of the window (bottom page margin 0); panes
+  keep 24 px bottom spacing inside their scroll content.
+- **Dictate (control deck)**: aluminum card with two columns (≥ 840 px) separated by a vertical
+  seam. Left: deck header (state lamp + state + provider/model), headline + subline, **clean
+  Berlivo bar** (solid wordmark, no colour strip), transport keys, OUTPUT segmented switch,
+  shortcut keycap legend, trim `TONE VOLUME` knob, live-words OLED well. Right: route primary,
+  large matte-aluminum `INPUT SENSITIVITY` knob + dial, fallback chain, language selector, smart
+  code-switching toggle, vocabulary note. Below: call banner, stats strip, scratchpad card,
+  recent dictations, last transcript card.
+- **History / Vocabulary / Modes / Meetings / Capture / Models / Labs / Settings / About**:
+  flat aluminum cards, flat wells, single-line seams, flat graphite keys/toggles/segmented
+  switches, Lucide icons, record-red only for the single primary action (and selected model
+  hairline / focus).
+- **Overlays**: command palette and onboarding are flat floating aluminum cards (radius 24) with
+  soft feathered shadows over a dark scrim. Onboarding header shows the solid wordmark + title +
+  step counter; step 0 uses a strict grid: fixed 28 px number column (`01` in Space Mono Bold,
+  muted), 16 px gap, 14 px bold title + 12.5 px copy column; 20 px between rows.
+- **Toast**: flat aluminum card, radius 14, bottom-right.
+
+---
+
+## 7. Accessibility and contrast
+
+- Text on card `#d7d9db`: `TEXT_PRIMARY` ≥ 10:1, `TEXT_SECONDARY` ≥ 7:1, muted labels ≥ 4.5:1.
+- OLED readout ink on glass ≥ 12:1. Graphite key label on `#34383d` ≥ 7:1. Dark ink on record-red
+  ≥ 4.5:1 (white on `#fa4635` is banned).
+- Focus is always visible (cream inner ring on graphite keys, record-red border on light wells).
+- Disabled controls remain legible (well veil + 45% label), never color-only.
+- Controls keep accessible `WidgetInfo`; icons are paired with labels or tooltips.
+
+---
+
+## 8. Module map (Rust)
+
+```
+apps/berlivo-app/
+  assets/
+    fonts/          // Space Grotesk Regular/Medium/Bold, Space Mono Regular/Bold + OFL licences
+    icons/lucide/   // Lucide SVGs (ISC) + LICENSE
+  src/
+    main.rs         // frameless viewport, default 1200x760, icon
+    platform.rs     // layered HUD upload/key dispatch, rounded corners, DWM, clipboard, tones...
+    src/app/
+      icons.rs      // Lucide SVG parser + cached vector paths; Icon enum, pane_icon
+      theme.rs      // token facade, painted controls (tabs, toggle, keycap, segmented, slider)
+      app.rs        // app state, commands, HUD model
+      hardware/
+        tokens.rs       // flat surface + graphite/record key tokens, radii, spacing, bar metrics
+        paint.rs        // gradients, clipping, radial/ring meshes, arcs, grain texture
+        materials.rs    // studio backdrop, flat cards, flat wells, single-line seams, flat keys, shadows
+        typography.rs   // embedded Space Grotesk + Space Mono, label/mono helpers, brand face
+        title.rs        // solid BERLIVO wordmark in Space Grotesk Bold
+        eyelet.rs       // brass eyelet
+        lamp.rs         // indicator lamp
+        oled.rs         // OLED shell, gloss, clean reflection, bar content (no strip), mini meters
+        bar.rs          // clean bar surface (full + wordmark-free HUD) + cast shadow
+        key.rs          // flat graphite / record-red / danger keys
+        knob.rs         // large matte aluminum knob + dial, matte dark trim knob
+        slider.rs       // flat horizontal settings slider (+ vertical kit slider)
+        panel.rs        // panel & well helpers, seams
+      views/
+        shell.rs        // studio backdrop, custom title bar, rail, header, palette, onboarding, toast
+        hud.rs          // wordmark-free HUD model/geometry + upload
+        hud_soft.rs     // same-frame CPU rasteriser for the HUD
+        common.rs       // card, flat buttons, chips, fields, status chip, progress bar, mini meter
+        dictate.rs      // control deck
+        *.rs            // History, Vocabulary, Modes, Meetings, Capture, Models, Labs, Settings, About
 ```
 
-Also add documented contrast constants for the ink table above. `draw_input_well` must handle focus
-by reading `Response::has_focus()` and painting a 1px `#E2BD74` ring outside the well; it must
-reserve its own padding so callers cannot overflow (see finding P2-3).
+No new crates; `Cargo.toml` / `Cargo.lock` are untouched. No raster assets and no
+`include_bytes!()` images. Fonts (SIL OFL 1.1) and Lucide SVG icons (ISC) are embedded as text /
+font bytes with their licence files.
 
 ---
 
-## 8. Per-view rules
+## 9. Verification checklist
 
-### Sidebar & header (all views)
+- [x] Clean bar surfaces (HUD, hero) show only the allowed set — zero buttons/icons/knobs/sliders;
+      OLED colour strip removed everywhere; waveform + centre line use the full glass width.
+- [x] Floating HUD is wordmark-free and shorter (72 px default / 52 px classic body); shadow alpha
+      is 0 on all four bitmap borders; HUD shadow 0.56, hero bar 0.48.
+- [x] Light reflection cleaned: bar right rim uses one soft satin sheen (no white specular line
+      or corner arc); OLED keeps the soft gloss wash (11%) plus one quiet glass rim highlight;
+      keys/pills/thumbs carry only a soft right-side sheen.
+- [x] Flat modern-minimal foundation: cards, tabs, wells and buttons use solid tone + grain +
+      one hairline; no bevel bands, diagonal card gradients, inner shadows or contact shadows on
+      in-window surfaces. Shadows exist only on the hero bar display, HUD, palette, onboarding
+      modal, toast and the contained rail slab.
+- [x] Embedded type system: Space Grotesk (Regular/Medium/Bold) + Space Mono (Regular/Bold),
+      OFL licence files included; solid Space Grotesk Bold `BERLIVO` wordmark replaces the old
+      outline path; labels uppercase tracked; readouts Space Mono dotted-zero.
+- [x] Icons replaced with Lucide (ISC), SVG sources + LICENSE in assets, parsed into vector
+      strokes; all 10 panes + action icons verified visually.
+- [x] Header READY status plate removed; live state remains in the deck header/HUD.
+- [x] Main ScrollArea reaches the bottom edge of the window (page bottom margin 0).
+- [x] Onboarding step layout uses a fixed number column and aligned title/body grid (text
+      placement fixed).
+- [x] HUD lifecycle verified in a real recording: Recording → click HUD bar to focus → Enter/Space
+      stop → Processing/Done → hidden; focus returns to previous window.
+- [x] Frameless main window with custom 40 px title bar: drag, minimize, maximize/restore and
+      close-to-tray verified; DWM rounded corners applied; maximize fills the work area.
+- [x] Every view screenshot refreshed (1200×760 incl. title bar) and lower sections of Settings,
+      Models, Dictate, Labs, Modes, Meetings, About audited after the redesign.
+- [x] `cargo fmt --all -- --check`, `cargo test --workspace`, `cargo clippy --workspace
+      --all-targets -- -D warnings` and `cargo build --release -p berlivo-app` pass.
 
-- Dark walnut rail; engraved/slab wordmark; nav rows with icon + name; active row uses the subtle
-  indicator, not a gold slab. Counts and meeting dot are quiet metadata.
-- Status plate shows route/model context; it must not repeat READY.
-- Header: Page Title + muted subtitle; exactly one global status indicator top-right; "Update
-  available" is a quiet text link, not a chip.
-- Command palette (Ctrl+K): keep 470 width, label the search field, hairline rows, **no screws** on a
-  modal.
+## 10. Developer preview hooks (visual QA only)
 
-### Dictate
-
-- Keep the hardware cluster intact: analog VU meter, rotary SENS knob, circular REC key, and the
-  `00:00` / `LAST TAKE` / `RAW OFF` readout.
-- One brass CTA (Start dictation / Stop & transcribe). Hero state is a heading + sentence, not a
-  second READY pill. Route column keeps its labels but drops the amber "PRIMARY" pill.
-- The cluster must never clip at the 1000 px minimum window: let the route column drop below the
-  deck or tighten spacing; REC must always be visible and clickable.
-- Scratchpad: one slab, recessed editor, Copy/Clear/Paste last as ghost keys; recent list hairline
-  rows in a well; first-run callout is a well with one CTA.
-
-### History
-
-- Visible **Search** label; sort as a segmented Newest/Oldest control.
-- **Clear history** is a danger action separated to the right; confirmation is one inline danger
-  well.
-- Selected list row: 3px brass left bar + amber tint + parchment text; radius 4; no per-row card.
-- Detail pane fills the remaining height; header slab with app/title and muted metadata caption.
-- Segmented **Final text / Raw transcript**; transcript in a well at 65–72ch.
-- **Copy is the sole brass CTA**; Paste, Play, Stop audio, Re-transcribe, Fix output, Copy audio are
-  secondary/ghost in a stable rail.
-- File path is a muted caption with middle ellipsis. No dev tip ("Tip: Labs › History actions…") in
-  the production surface. Bottom padding 24.
-
-### Meetings
-
-- Visible **Search** and **Tags** labels.
-- Flat sections with hairline dividers; at most one slab in the detail column. No card inside card
-  inside well.
-- Speaker turns: 2px left accent line in the speaker color + name + timestamp + text; not a bordered
-  well per turn. Notes/transcript at 60–75ch.
-- Selects look like dropdowns; actions look like buttons. The "Options" chip becomes a clear
-  segmented/list state.
-- **Record meeting** is the single brass CTA; Import audio is secondary; Stop & transcribe /
-  Discard appear while recording. No duplicated REC pill across header, list and sidebar.
-
-### Vocabulary
-
-- Labels above inputs: **Term**, **Misheard spellings (optional)**.
-- **Add term** is the only brass CTA on the page.
-- Boost is a segmented control (Off/Light/Normal/Strong); selected = recessed rim + amber tint.
-- Term list max 780–860, hairline rows, aliases shown only when present, **Remove** in a consistent
-  right column (same x on every row). No "no alternate spellings" filler.
-- CSV Import/Export secondary, disabled with a reason when the lab is off.
-- Explanation callout is one quiet well at 60–72ch.
-
-### Modes
-
-- Left list rows: selected = left brass bar + tint, radius 4, not a filled card.
-- **New mode name** has a visible label above the field; Add mode secondary; Delete danger and only
-  for custom modes.
-- Detail: **Model** and **Language** stacked full-width inputs with labels (no 240+70 inline row).
-- Global mode is one surface with internal sections (Scope, Corrections, Transformations, Speech,
-  AI rewrite) divided by hairlines.
-- The 9 built-in transforms render in 2 rows as toggles/check rows, not brass chips.
-- **Save mode** (primary, disabled when clean) + **Try it** (secondary) in one cohesive action bar;
-  unsaved caption beside them. The try preview is a well inside the same surface, not another card.
-- Custom transform input is labeled; Add transform secondary.
-
-### Capture
-
-- One settings slab, no screws on sub-cards. Rows max 780–840 with hairlines.
-- Feature-status checklist collapses into a subtle disclosure ("What Capture covers"), closed by
-  default, with a one-line summary.
-- **Take screenshot now** is the single brass CTA; Open folder / Open latest are secondary/ghost.
-- Save folder has a visible label and an Open/Browse action.
-- Recent captures are hairline rows (filename + Open), not a card per row.
-
-### Models & APIs
-
-- Provider area is a 2×2 grid (Groq / Gemini) with content-sized, equal-height cards and clipped or
-  wrapped model descriptions.
-- API key row: **Save key** and **Remove key** beside the field. Base URL, Fallback speech model and
-  Text model stacked full-width with labels; **Save endpoint & models** sits below them.
-- Status badges are crisp and small: masked key + dot when present, muted "No key" otherwise.
-- Model cards: 2 columns; description clipped to 2 lines; only the **active** card gets a 2px brass
-  rim + amber tint; capability chips are quiet text marks, not a colored pill wall.
-- Smart code-switching explanation at 60–72ch.
-- Quota: provider columns separated by hairlines, thin progress tracks, no pill per window;
-  Refresh quota is secondary unless it is the view's one CTA.
-- Fallback chain rows are hairline rows with reorder keys in a fixed rail.
-
-### Labs
-
-- Group by category with **one** header per category ("DICTATION", "OUTPUT", …). Do not re-emit a
-  header when a category reappears in registry order.
-- No per-row screws; rows are wells/hairline rows max 780–860, not cards.
-- HUD Lab must not duplicate lab rows: one control per setting (fold HUD settings into the
-  Dictation group or link to the lab row).
-- Drop raw kebab IDs from primary text; keep them as tooltip or quiet monospace metadata if needed.
-- Support status is quiet text/dot, not a colored pill. Toggle in a fixed right rail. Inline options
-  indent under their row with visible labels.
-
-### Settings
-
-- Max width 780–860, one column, hairline between every row.
-- Shortcut rows: fixed-width keycap column and a fixed Change/Clear rail; no jagged widths. Capture
-  state replaces the keycap (no pill).
-- Sliders use `draw_brass_slider` with a fixed numeric caption column.
-- Toggle/Hold is a segmented control.
-- Section headings slab 15, row labels 13, descriptions 11.5 muted at 60–72ch.
-- Bottom padding 24–32.
-- Theme copy must match actual behavior (app.rs resolves "Follow system" to the warm/light variant;
-  do not claim Dark). Updates and Local API keep their own headings with hairlines.
-
-### About
-
-- One seamless cabinet slab; internal sections separated by hairlines. No 7 screwed cards.
-- 2-column equal-height summary grid: brand/version/update on the left, data paths or harness summary
-  on the right.
-- 60–72ch prose. Parity stats/credits come **after** user-relevant info (update, shortcuts, paths).
-- Check for updates is primary only when there is no update; when one exists, Install & restart is
-  the CTA.
-- Activity list: hairline rows, labeled filter; no pill per event kind.
-
-### HUD
-
-- Keep the hardware cabinet look; screws are allowed here (it is a focal frame).
-- Preserve geometry (460×92 / 300×44), state text, VU, counter, waveform, live tail, transport keys,
-  FREE rocker and RAW key. Only owner-requested changes touch it.
-
----
-
-## 9. Copy rules
-
-- Sentence case for labels, descriptions and buttons; caps only for micro-labels and hardware
-  readouts (`VU`, `REC`, `LAST TAKE`, `RAW OFF`).
-- Placeholders are examples (`gsk_…`, `https://…`), never the only label.
-- Errors name what failed and how to recover. Confirmations name the object and consequence.
-- No developer tips or roadmap notes in production surfaces (`Tip: Labs › ...`).
-- One term per concept: "dictation", "transcript", "meeting", "mode", "term", "capture".
-- Do not vary words for literary effect. Do not invent claims about providers or features.
-- Prefer "Berlivo" in primary chrome; competitor parity copy stays factual and secondary.
-
----
-
-## 10. Implementation status / audit baseline
-
-Baseline at the time of this pass (source read; app not run):
-
-| Dimension | Score (1–10) | Main finding |
-| --- | --- | --- |
-| Hierarchy | 3 | Every card is a primary screwed slab; repeated READY; gold-slab nav; competing CTAs per view. |
-| Clarity | 4 | 46 unlabeled inputs; dev tip in History; raw kebab IDs; duplicated controls; jargon in chrome. |
-| Craft | 4 | Strong procedural materials and wells, but screws everywhere, nested borders, radius drift, off-palette colors, no focus states. |
-
-Findings: **P0 = 1** (Dictate transport cluster can clip at the 1000 px minimum window:
-`ui.rs:2116-2117` reserves as little as 360 px, the fixed cluster at `ui.rs:2159-2261` needs
-≈ 450–510 px). **P1 = 10**, **P2 = 20**, **P3 = 6** (full list in the audit report).
-
-### After the UI/UX overhaul (static pass, 2026-12-21)
-
-| Dimension | Before | After | Why |
-| --- | --- | --- | --- |
-| Hierarchy | 3 | 8 | One READY lamp in the header, one screwed focal deck (Dictate), subtle 3px nav indicator, and the route column drops below the deck instead of clipping. |
-| Clarity | 4 | 8 | Every input has a visible label, the History dev tip is gone, lab IDs live in tooltips, and state is plain words plus a lamp. |
-| Craft | 4 | 7 | No pale header wash, 10/12/18 radii retired, focus rings on every text input, contrast-tested ink; off-scale micro-radii and an unrun visual pass remain. |
-
-The transport-cluster P0 is addressed: the route column drops below 860 px of content width
-(`ui.rs` hero) and the transport actions only sit beside the deck at ≥ 700 px, so the cluster and
-its CTA never clip at the 1000×600 minimum.
-
-Known gaps after this pass (not P0): model cards are content-sized but not equal-height, the
-provider key message is shared between the Groq and Gemini cards (state lives in `app.rs`), HUD
-position is editable in both Labs and Settings, and dark-theme HUD parts keep their hardware
-screws. Models & APIs now has exactly one brass CTA: Gemini keeps the brass `Save key`; Groq and
-custom providers use the secondary wood key with identical disabled-on-empty and click behaviour
-(`ui.rs:5544-5553`). The app was not run in this pass: contrast and geometry are static checks, not
-pixel verification.
-
-What is already good and must be preserved:
-
-- Three-level surface tokens exist (`WELL_BG #110B07`, `WELL_RIM_HI #5C3E2B`, primaries in `wood.rs`).
-- The well geometry matches this brief (inner top/left shadow, 1px bottom/right rim).
-- The slab texture is seamless and un-planked; the header band was already reduced to a 4 px
-  low-alpha top catch (`wood.rs:551-568`).
-- Procedural walnut, brass, oxblood, amber and the HUD hardware readouts are on-identity.
-- Exactly 9 built-in transforms (`crates/berlivo-core/src/postprocess.rs:267`) and 10 panes.
-
-All primitives from §7 now exist in `wood.rs` and are wired: `draw_hairline_row_divider` /
-`hairline_row`, `draw_segmented_tab_bar`, `draw_brass_slider`, `draw_subtle_nav_active`,
-`draw_keycap`, `draw_secondary_button`, `draw_danger_button`, `draw_input_well`,
-`draw_field_label` / `field_label`, plus the `PanelRole` / `carved_section_shapes` screw gate.
-`pill` survives only as the single honest header status plate; `chip` is retired in favour of the
-segmented bar; `card()` now routes through the screwless section slab; `setting_row` is a bounded
-row with a trailing hairline.
-
----
-
-## 11. Verification checklist
-
-- [x] Only three surface levels visible in every view; no nested slabs. (Static: section cards use
-  `carved_section_shapes`; Meeting detail sections are hairline-divided.)
-- [x] ≤ 2 screwed frames per screen; no screws on rows, subsections, toggles, modals.
-  (`set_focal_deck` has one call site, `ui.rs:2515`; every other card is a section slab.)
-- [x] Exactly one READY indicator (header). No repeated status chips. (`ui.rs:1563`, single
-  `status_pill` call; sidebar/Dictate copies removed.)
-- [x] Every input has a visible label; focus ring visible. (`field_label` on every data-entry input;
-  `input_frame` adds the brass focus ring, `ui.rs:820-855`.)
-- [x] Prose 60–75ch; rows ≤ 880 px or in a bounded column with a control rail. (`PROSE_MEASURE` 600,
-  `TRANSCRIPT_MEASURE` 620, `clamp_width` 840/860.)
-- [x] One brass CTA per view; active nav is subtle; selected filters are not CTA gold. (Models &
-  APIs: Gemini `Save key` is the only brass CTA, `ui.rs:5544-5553`; nav uses
-  `draw_subtle_nav_active`.)
-- [ ] Hairlines between rows; radii from the 2/4/6/8 scale only. Hairlines pass; a few micro-radii
-  (3/5/11) remain in the segmented bar, keycap and toggle track.
-- [x] Scroll areas have 24 px bottom padding. (12 × `add_space(24.0)` plus the page-local paddings.)
-- [x] Dictate cluster visible and clickable at 1000×600. (Static: route column drops below the deck
-  under 860 px; transport actions move beside the counter at ≥ 700 px. Needs a visual run.)
-- [x] Contrast: muted ≥ 4.5:1 on walnut; hint only for short hints. (Asserted by
-  `wood::tests::ink_contrast_meets_floor_on_walnut`.)
-- [x] No business logic changed; every control still works. (No diffs under `crates/berlivo-core/`,
-  `apps/berlivo-cli/`, `apps/berlivo-installer/`, Cargo files; `cargo test` + clippy green.)
+- `BERLIVO_START_PANE=dictate|history|vocabulary|modes|meetings|capture|models|labs|settings|about`
+- `BERLIVO_SKIP_ONBOARDING=1` / unset to view onboarding
+- `BERLIVO_OPEN_PALETTE=meet` / `1` opens the command palette with an optional query
+- `BERLIVO_HUD_PREVIEW=rec|proc|done|idle` renders the clean bar HUD without recording; combine
+  with `classic` and/or `bottom` tokens (e.g. `classic-rec`, `bottom-proc`)
+- `BERLIVO_HUD_DUMP=1` saves the first rasterised HUD bitmap (premultiplied RGBA PNG, shadow +
+  transparency) to `%TEMP%\berlivo-hud-dump.png` for pixel inspection
+- `BERLIVO_HOME=<dir>` relocates settings/history for seeded screenshots

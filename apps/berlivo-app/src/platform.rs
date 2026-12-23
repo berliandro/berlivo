@@ -319,29 +319,283 @@ pub fn work_area_logical() -> Option<(f32, f32, f32, f32)> {
     None
 }
 
-/// Move a top-level window by title to physical pixel (x, y), keeping it
-/// topmost without changing size or activation. Used to pin the floating HUD
-/// after egui creates its viewport (avoids DPI-point conversion ambiguity).
+// ---------------------------------------------------------------------------
+// Layered clean-bar HUD window (per-pixel alpha: feathered cast shadow over
+// any desktop content). It never steals focus on appearance, but clicking the
+// bar focuses it so Enter/Space finish a recording and Esc cancels it.
+
 #[cfg(windows)]
-pub fn move_window_by_title(title: &str, x: i32, y: i32) -> bool {
-    use windows::core::PCWSTR;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        FindWindowW, SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOSIZE,
-    };
-    let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
-    // SAFETY: title is NUL-terminated; SetWindowPos only repositions the found HWND.
-    unsafe {
-        match FindWindowW(PCWSTR::null(), PCWSTR(wide.as_ptr())) {
-            Ok(hwnd) if !hwnd.0.is_null() => {
-                SetWindowPos(hwnd, HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE).is_ok()
-            }
-            _ => false,
-        }
+static HUD_LAYER_HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+#[cfg(windows)]
+static HUD_LAYER_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[cfg(windows)]
+static HUD_KEY_TX: std::sync::Mutex<Option<std::sync::mpsc::Sender<crate::messages::AppCommand>>> =
+    std::sync::Mutex::new(None);
+
+/// Register the GUI command channel so the focused HUD window can emit
+/// Enter/Space (finish) and Esc (cancel) transport actions.
+#[cfg(windows)]
+pub fn set_hud_key_sender(tx: std::sync::mpsc::Sender<crate::messages::AppCommand>) {
+    if let Ok(mut slot) = HUD_KEY_TX.lock() {
+        *slot = Some(tx);
     }
 }
 
 #[cfg(not(windows))]
-pub fn move_window_by_title(_title: &str, _x: i32, _y: i32) -> bool {
+pub fn set_hud_key_sender(_tx: std::sync::mpsc::Sender<crate::messages::AppCommand>) {}
+
+/// Present one premultiplied sRGB RGBA frame (row-major, top-down, `width` x
+/// `height` physical pixels) on the HUD's layered window at physical `(x, y)`.
+/// Creates the window on first use. Returns true when the frame was uploaded.
+#[cfg(windows)]
+pub fn present_hud_layer(rgba: &[u8], width: usize, height: usize, x: i32, y: i32) -> bool {
+    use std::sync::atomic::Ordering;
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{
+        COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM,
+    };
+    use windows::Win32::Graphics::Gdi::{
+        CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC,
+        SelectObject, AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+        BLENDFUNCTION, DIB_RGB_COLORS, HGDIOBJ,
+    };
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, RegisterClassW, ShowWindow, UpdateLayeredWindow,
+        SW_SHOWNOACTIVATE, ULW_ALPHA, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        WS_POPUP,
+    };
+
+    unsafe extern "system" fn hud_wnd_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        use windows::Win32::UI::WindowsAndMessaging::{WM_KEYDOWN, WM_LBUTTONDOWN};
+        // Keyboard transport while the HUD window has focus: Enter/Space
+        // finish a recording, Esc cancels it. The bar itself has no buttons.
+        if msg == WM_KEYDOWN {
+            let action = match wparam.0 as u32 {
+                0x0D | 0x20 => Some(crate::messages::HudAction::Stop),
+                0x1B => Some(crate::messages::HudAction::Cancel),
+                _ => None,
+            };
+            if let Some(action) = action {
+                if let Ok(slot) = HUD_KEY_TX.lock() {
+                    if let Some(tx) = slot.as_ref() {
+                        let _ = tx.send(crate::messages::AppCommand::Hud(action));
+                    }
+                }
+                return LRESULT(0);
+            }
+        } else if msg == WM_LBUTTONDOWN {
+            // Clicking the bar focuses the HUD so Enter/Space/Esc reach it.
+            unsafe {
+                let _ = windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow(hwnd);
+            }
+        }
+        // SAFETY: forwarding every other message to the default procedure.
+        unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+    }
+
+    if width == 0 || height == 0 || rgba.len() < width * height * 4 {
+        return false;
+    }
+    // SAFETY: all handles are created and released in this scope; the DIB bits
+    // pointer is valid until the bitmap is deleted at the end of the function.
+    unsafe {
+        let mut hwnd = HWND(HUD_LAYER_HWND.load(Ordering::Relaxed) as *mut core::ffi::c_void);
+        if hwnd.0.is_null() {
+            let class: Vec<u16> = "BerlivoHudLayer\0".encode_utf16().collect();
+            let title: Vec<u16> = "Berlivo HUD\0".encode_utf16().collect();
+            let Ok(module) = GetModuleHandleW(None) else {
+                return false;
+            };
+            let hinstance = HINSTANCE(module.0);
+            let wc = WNDCLASSW {
+                lpfnWndProc: Some(hud_wnd_proc),
+                hInstance: hinstance,
+                lpszClassName: PCWSTR(class.as_ptr()),
+                ..Default::default()
+            };
+            let _ = RegisterClassW(&wc); // harmless if already registered
+            let ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
+            match CreateWindowExW(
+                ex,
+                PCWSTR(class.as_ptr()),
+                PCWSTR(title.as_ptr()),
+                WS_POPUP,
+                -32000,
+                -32000,
+                1,
+                1,
+                HWND(std::ptr::null_mut()),
+                None,
+                hinstance,
+                None,
+            ) {
+                Ok(h) => {
+                    hwnd = h;
+                    HUD_LAYER_HWND.store(h.0 as isize, Ordering::Relaxed);
+                }
+                Err(_) => return false,
+            }
+        }
+
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width as i32,
+                biHeight: -(height as i32), // top-down DIB
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+        let desktop = HWND(std::ptr::null_mut());
+        let screen_dc = GetDC(desktop);
+        let mem_dc = CreateCompatibleDC(screen_dc);
+        let Ok(bitmap) = CreateDIBSection(mem_dc, &bmi, DIB_RGB_COLORS, &mut bits, None, 0) else {
+            let _ = DeleteDC(mem_dc);
+            ReleaseDC(desktop, screen_dc);
+            return false;
+        };
+        if bits.is_null() {
+            let _ = DeleteObject(bitmap);
+            let _ = DeleteDC(mem_dc);
+            ReleaseDC(desktop, screen_dc);
+            return false;
+        }
+        // Framebuffer RGBA (premultiplied sRGB) -> DIB BGRA (premultiplied).
+        let dst = std::slice::from_raw_parts_mut(bits as *mut u8, width * height * 4);
+        for (i, px) in rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .take(width * height)
+            .enumerate()
+        {
+            let o = i * 4;
+            dst[o] = px[2];
+            dst[o + 1] = px[1];
+            dst[o + 2] = px[0];
+            dst[o + 3] = px[3];
+        }
+        let old = SelectObject(mem_dc, HGDIOBJ(bitmap.0));
+        let pos = POINT { x, y };
+        let size = SIZE {
+            cx: width as i32,
+            cy: height as i32,
+        };
+        let src = POINT { x: 0, y: 0 };
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: 255,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+        let ok = UpdateLayeredWindow(
+            hwnd,
+            screen_dc,
+            Some(&pos as *const POINT),
+            Some(&size as *const SIZE),
+            mem_dc,
+            Some(&src as *const POINT),
+            COLORREF(0),
+            Some(&blend as *const BLENDFUNCTION),
+            ULW_ALPHA,
+        )
+        .is_ok();
+        if ok && !HUD_LAYER_SHOWN.swap(true, Ordering::Relaxed) {
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
+        let _ = SelectObject(mem_dc, old);
+        let _ = DeleteObject(bitmap);
+        let _ = DeleteDC(mem_dc);
+        ReleaseDC(desktop, screen_dc);
+        ok
+    }
+}
+
+#[cfg(not(windows))]
+pub fn present_hud_layer(_rgba: &[u8], _width: usize, _height: usize, _x: i32, _y: i32) -> bool {
+    false
+}
+
+/// Hide the layered HUD window (kept alive for the next recording).
+#[cfg(windows)]
+pub fn hide_hud_layer() {
+    use std::sync::atomic::Ordering;
+    if !HUD_LAYER_SHOWN.swap(false, Ordering::Relaxed) {
+        return;
+    }
+    let raw = HUD_LAYER_HWND.load(Ordering::Relaxed);
+    if raw == 0 {
+        return;
+    }
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+    let hwnd = HWND(raw as *mut core::ffi::c_void);
+    // SAFETY: HWND was created by present_hud_layer on this UI thread.
+    unsafe {
+        let _ = ShowWindow(hwnd, SW_HIDE);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn hide_hud_layer() {}
+
+/// Ask DWM for rounded window corners on the frameless main window (Windows 11
+/// `DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND`). Loaded dynamically from
+/// `dwmapi.dll`, so no extra crate feature is needed; no-op on Windows 10.
+/// Returns true when the attribute was applied.
+#[cfg(windows)]
+pub fn round_window_corners(title: &str) -> bool {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{FreeLibrary, HWND};
+    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+    type DwmSetWindowAttributeFn =
+        unsafe extern "system" fn(HWND, u32, *const core::ffi::c_void, u32) -> i32;
+
+    let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+    let lib: Vec<u16> = "dwmapi.dll\0".encode_utf16().collect();
+    // SAFETY: Resolve DwmSetWindowAttribute at runtime; pointers are valid for
+    // the duration of the calls and the library handle is freed afterwards.
+    unsafe {
+        let Ok(hwnd) = FindWindowW(PCWSTR::null(), PCWSTR(wide.as_ptr())) else {
+            return false;
+        };
+        if hwnd.0.is_null() {
+            return false;
+        }
+        let Ok(module) = LoadLibraryW(PCWSTR(lib.as_ptr())) else {
+            return false;
+        };
+        let Some(proc) = GetProcAddress(module, windows::core::s!("DwmSetWindowAttribute")) else {
+            let _ = FreeLibrary(module);
+            return false;
+        };
+        let set: DwmSetWindowAttributeFn = std::mem::transmute(proc);
+        // DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2.
+        let round: u32 = 2;
+        let ok = set(
+            hwnd,
+            33,
+            &round as *const u32 as *const core::ffi::c_void,
+            4,
+        ) == 0;
+        let _ = FreeLibrary(module);
+        ok
+    }
+}
+
+#[cfg(not(windows))]
+pub fn round_window_corners(_title: &str) -> bool {
     false
 }
 
