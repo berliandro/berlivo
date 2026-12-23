@@ -1,11 +1,9 @@
 //! System tray icon and menu.
 
-use std::sync::mpsc::Sender;
-
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
-use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
-use crate::messages::{AppCommand, TrayAction};
+use crate::messages::{AppCommand, TrayAction, UiSender};
 
 /// Keeps the tray icon alive for the app's lifetime.
 pub struct TrayHandle {
@@ -13,7 +11,7 @@ pub struct TrayHandle {
 }
 
 /// Build the Berlivo tray icon with its menu and forward actions to the UI.
-pub fn start_tray(cmd_tx: Sender<AppCommand>) -> Option<TrayHandle> {
+pub fn start_tray(cmd_tx: UiSender) -> Option<TrayHandle> {
     let menu = Menu::new();
     let show = MenuItem::with_id("show", "Show Berlivo", true, None);
     let dictation = MenuItem::with_id("dictation", "Start / stop dictation", true, None);
@@ -60,7 +58,18 @@ pub fn start_tray(cmd_tx: Sender<AppCommand>) -> Option<TrayHandle> {
         .name("berlivo-tray-click".into())
         .spawn(move || {
             while let Ok(event) = TrayIconEvent::receiver().recv() {
-                if let TrayIconEvent::DoubleClick { .. } = event {
+                let show = match event {
+                    // Standard Windows tray behaviour: a left click shows the
+                    // window; double click is still accepted for muscle memory.
+                    TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } => true,
+                    TrayIconEvent::DoubleClick { .. } => true,
+                    _ => false,
+                };
+                if show {
                     let _ = tx_click.send(AppCommand::Tray(TrayAction::Show));
                 }
             }
@@ -69,42 +78,99 @@ pub fn start_tray(cmd_tx: Sender<AppCommand>) -> Option<TrayHandle> {
     Some(TrayHandle { _tray: tray })
 }
 
-/// Draw the Berlivo icon: charcoal rounded tile with three ember waveform bars.
+/// Draw the Berlivo app icon at `size` px: a light bead-blasted aluminum
+/// rounded tile with the title-bar acoustic mark (graphite, record-red,
+/// graphite bars). Matches `assets/berlivo.ico` embedded into the exe.
 pub fn icon_rgba(size: usize) -> Vec<u8> {
     let mut rgba = vec![0u8; size * size * 4];
-    let s = size as f32;
+    let s = (size.max(1)) as f32;
     let center = s / 2.0;
-    let radius = s * 0.46;
-    let corner = s * 0.22;
-    let bars = [(0.30f32, 0.26f32), (0.50, 0.40), (0.70, 0.30)]; // x center, half height (fraction)
+    let margin = (s * 0.035).max(0.6);
+    let half = center - margin;
+    let corner = s * 0.225;
+    let border_w = (s * 0.026).max(1.0);
+    let border = [69.0_f32, 77.0, 86.0];
+    let top = [237.0_f32, 239.0, 241.0];
+    let bottom = [196.0_f32, 200.0, 204.0];
+    // width, height fraction, colour: the three-bar acoustic mark.
+    let bars = [
+        (0.118_f32, 0.34_f32, [52.0_f32, 56.0, 61.0]),
+        (0.118, 0.64, [250.0, 70.0, 53.0]),
+        (0.118, 0.46, [52.0, 56.0, 61.0]),
+    ];
+    let bar_w = s * 0.118;
+    let gap = s * 0.068;
+    let total_w = bar_w * 3.0 + gap * 2.0;
+    let x0 = (s - total_w) * 0.5;
     for y in 0..size {
         for x in 0..size {
             let fx = x as f32 + 0.5;
             let fy = y as f32 + 0.5;
-            // Rounded square coverage (simple signed distance).
-            let dx = (fx - center).abs() - (radius - corner);
-            let dy = (fy - center).abs() - (radius - corner);
-            let outside =
-                (dx.max(0.0).powi(2) + dy.max(0.0).powi(2)).sqrt() + dx.max(dy).min(0.0) - corner;
-            if outside > 0.0 {
+            let d_tile = sdf_round_box(fx - center, fy - center, half, half, corner);
+            // One-pixel anti-aliased silhouette.
+            let coverage = (0.5 - d_tile).clamp(0.0, 1.0);
+            if coverage <= 0.0 {
                 continue;
             }
-            let mut color = [18u8, 20, 27, 255];
-            for (bx, bh) in bars {
-                let half_w = s * 0.055;
-                let cx = s * bx;
-                let top = center - s * bh;
-                let bottom = center + s * bh;
-                let inside_x = (fx - cx).abs() <= half_w;
-                let inside_y = fy >= top && fy <= bottom;
-                if inside_x && inside_y {
-                    // Rounded caps approximated by ignoring the tiny corner pixels.
-                    color = [255, 122, 69, 255];
+            // Light from the upper-right: brighter toward the top-right.
+            let t = (fx / s) * 0.45 + (1.0 - fy / s) * 0.55;
+            let mut color = [
+                bottom[0] + (top[0] - bottom[0]) * t,
+                bottom[1] + (top[1] - bottom[1]) * t,
+                bottom[2] + (top[2] - bottom[2]) * t,
+            ];
+            if d_tile > -border_w {
+                color = border;
+            }
+            for (i, (_, h_frac, bar_color)) in bars.iter().enumerate() {
+                let bh = s * h_frac;
+                let bx = x0 + i as f32 * (bar_w + gap) + bar_w * 0.5;
+                let d_bar = sdf_round_box(fx - bx, fy - center, bar_w * 0.5, bh * 0.5, bar_w * 0.5);
+                let c = (0.5 - d_bar).clamp(0.0, 1.0);
+                if c > 0.0 {
+                    color = [
+                        color[0] + (bar_color[0] - color[0]) * c,
+                        color[1] + (bar_color[1] - color[1]) * c,
+                        color[2] + (bar_color[2] - color[2]) * c,
+                    ];
                 }
             }
             let idx = (y * size + x) * 4;
-            rgba[idx..idx + 4].copy_from_slice(&color);
+            rgba[idx] = color[0].round().clamp(0.0, 255.0) as u8;
+            rgba[idx + 1] = color[1].round().clamp(0.0, 255.0) as u8;
+            rgba[idx + 2] = color[2].round().clamp(0.0, 255.0) as u8;
+            rgba[idx + 3] = (coverage * 255.0).round() as u8;
         }
     }
     rgba
+}
+
+fn sdf_round_box(dx: f32, dy: f32, half_w: f32, half_h: f32, r: f32) -> f32 {
+    let qx = dx.abs() - (half_w - r).max(0.0);
+    let qy = dy.abs() - (half_h - r).max(0.0);
+    let outside = (qx.max(0.0) * qx.max(0.0) + qy.max(0.0) * qy.max(0.0)).sqrt();
+    qx.max(qy).min(0.0) + outside - r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn app_icon_has_transparent_corners_and_a_red_centre_bar() {
+        let size = 32;
+        let rgba = icon_rgba(size);
+        assert_eq!(rgba.len(), size * size * 4);
+        // Corners are transparent; the middle pixel sits on the record-red bar.
+        assert_eq!(rgba[3], 0, "top-left alpha");
+        assert_eq!(rgba[(size * size - 1) * 4 + 3], 0, "bottom-right alpha");
+        let mid = (size / 2 * size + size / 2) * 4;
+        assert!(rgba[mid] > 220, "red bar red channel: {}", rgba[mid]);
+        assert!(
+            rgba[mid + 1] < 120,
+            "red bar green channel: {}",
+            rgba[mid + 1]
+        );
+        assert_eq!(rgba[mid + 3], 255);
+    }
 }

@@ -1,5 +1,9 @@
 //! Berlivo desktop app entry point.
 
+// Release builds are windowed apps: without this the loader allocates a
+// console window behind every launch from the Start Menu, taskbar or tray.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod api;
 mod app;
 mod audio_capture;
@@ -28,6 +32,18 @@ struct Args {
 }
 
 fn main() {
+    // Crash diagnostics for a windowed release build: a panic writes the
+    // message + location to the per-user log directory before the abort.
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let message = format!("Berlivo panic: {info}");
+        hotkeys::log_line(&message);
+        if let Ok(paths) = berlivo_core::AppPaths::discover() {
+            let _ = std::fs::create_dir_all(&paths.logs_dir);
+            let _ = std::fs::write(paths.logs_dir.join("crash.txt"), &message);
+        }
+        default_hook(info);
+    }));
     let args = Args::parse();
     if let Err(error) = run(args) {
         let message = format!("Berlivo failed to start: {error:#}");
@@ -37,6 +53,7 @@ fn main() {
             let _ = std::fs::write(paths.logs_dir.join("startup-error.txt"), &message);
         });
         eprintln!("{message}");
+        platform::show_error_dialog("Berlivo", &message);
         std::process::exit(1);
     }
 }
@@ -160,6 +177,9 @@ fn run(args: Args) -> anyhow::Result<()> {
     }
 
     let hidden = args.hidden || std::env::var("BERLIVO_START_HIDDEN").is_ok();
+    // Stable AppUserModelID so the taskbar button, jump list and Start Menu
+    // shortcut group as one Berlivo application.
+    platform::set_app_user_model_id();
     let icon_rgba = tray::icon_rgba(64);
     let icon = egui::IconData {
         rgba: icon_rgba,

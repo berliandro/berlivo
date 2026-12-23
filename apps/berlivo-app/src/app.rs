@@ -36,7 +36,7 @@ use crate::api::{self, LocalApiInfo};
 use crate::audio_capture::{MicCapture as MicRecorder, RecordedAudio};
 use crate::engine::{self, DictationDone, DictationJob, MeetingFinished, PasteMode, WorkerEvent};
 use crate::hotkeys::{self, HookConfig};
-use crate::messages::{AppCommand, HotkeyAction, HotkeyKind, HudAction, TrayAction};
+use crate::messages::{AppCommand, HotkeyAction, HotkeyKind, HudAction, TrayAction, UiSender};
 use crate::platform::{self, ForegroundInfo, PasteOptions};
 use crate::tray::{self, TrayHandle};
 
@@ -323,6 +323,8 @@ pub struct BerlivoApp {
     pub history_retranscribing_id: Option<u64>,
     pub model_switched: bool,
     pub window_hidden: bool,
+    /// True while the main window is parked off-screen (tray mode).
+    window_parked: bool,
     pub quitting: bool,
     pub api_info: Option<LocalApiInfo>,
     _tray: Option<TrayHandle>,
@@ -359,6 +361,9 @@ impl BerlivoApp {
         let meetings_dir = settings.meetings_dir(&paths);
         let meetings = MeetingStore::load(&meetings_dir);
         let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();
+        // Every background producer wakes egui after sending a command so a
+        // window hidden to the tray still starts/stops dictation immediately.
+        let cmd_tx = UiSender::new(cmd_tx, cc.egui_ctx.clone());
         views::hud::set_command_sender(cmd_tx.clone());
         let (worker_tx, worker_rx) = std::sync::mpsc::channel();
         let bindings = hotkeys::default_bindings(&settings);
@@ -439,6 +444,7 @@ impl BerlivoApp {
             history_retranscribing_id: None,
             model_switched: false,
             window_hidden: hidden,
+            window_parked: false,
             quitting: false,
             api_info,
             _tray: tray,
@@ -641,13 +647,26 @@ impl BerlivoApp {
 
     pub fn show_window(&mut self, ctx: &egui::Context) {
         self.window_hidden = false;
-        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        if !platform::restore_window("Berlivo") {
+            // Not parked (for example launched hidden and not yet parked):
+            // make sure winit's visibility flag is on.
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        }
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        ctx.request_repaint();
     }
 
     pub fn hide_window(&mut self, ctx: &egui::Context) {
         self.window_hidden = true;
-        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        // Park off-screen with no taskbar button instead of winit Visible(false):
+        // a hidden winit window stops receiving RedrawRequested, which froze
+        // tray/shortcut/API commands until the window was shown again.
+        if platform::park_window("Berlivo") {
+            self.window_parked = true;
+        } else {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        }
+        ctx.request_repaint();
     }
 
     fn tick_live_text(&mut self) {
@@ -854,9 +873,12 @@ impl BerlivoApp {
             TrayAction::Show => self.show_window(ctx),
             TrayAction::ToggleDictation => {
                 if self.state == EngineState::Recording {
-                    let _ = self.stop_recording(false, false);
+                    match self.stop_recording(false, false) {
+                        Ok(()) => self.log_event("tray", "stopped dictation"),
+                        Err(error) => self.log_event("tray", &format!("stop failed: {error}")),
+                    }
                 } else if self.state == EngineState::Idle {
-                    let _ = self.start_recording(
+                    match self.start_recording(
                         false,
                         true,
                         true,
@@ -865,7 +887,15 @@ impl BerlivoApp {
                         None,
                         None,
                         HotkeyAction::Main,
-                    );
+                    ) {
+                        Ok(()) => self.log_event("tray", "started dictation"),
+                        Err(error) => {
+                            self.log_event("tray", &format!("start failed: {error}"));
+                            self.toast(format!("Could not start dictation: {error}"));
+                        }
+                    }
+                } else {
+                    self.log_event("tray", "dictation busy; tray toggle ignored");
                 }
             }
             TrayAction::PasteLast => {
@@ -3970,6 +4000,12 @@ impl eframe::App for BerlivoApp {
             && platform::round_window_corners("Berlivo")
         {
             ctx.data_mut(|d| d.insert_temp(corner_id, true));
+        }
+        // Launch-at-login / `berlivo start` starts with ViewportBuilder visible=false.
+        // On the first frame park it off-screen as a shown tool window so the
+        // update loop keeps running for tray, hotkey and local-API commands.
+        if self.window_hidden && !self.window_parked && platform::park_window("Berlivo") {
+            self.window_parked = true;
         }
         self.handle_key_capture(ctx);
         self.handle_close_request(ctx);

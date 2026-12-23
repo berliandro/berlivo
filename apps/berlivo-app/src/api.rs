@@ -1,6 +1,6 @@
 //! Owner-only loopback local API used by the `berlivo` CLI.
 
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -8,7 +8,7 @@ use berlivo_core::AppPaths;
 use serde_json::{json, Value};
 use tiny_http::{Header, Response, Server};
 
-use crate::messages::AppCommand;
+use crate::messages::{AppCommand, UiSender};
 
 /// Information written to `local-api.json` so CLI processes can connect.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -21,7 +21,7 @@ pub struct LocalApiInfo {
 
 /// Start the loopback API server on a random port. Only enabled when
 /// `settings.local_api.enabled` is true.
-pub fn start_api(cmd_tx: Sender<AppCommand>, paths: &AppPaths) -> Result<Option<LocalApiInfo>> {
+pub fn start_api(cmd_tx: UiSender, paths: &AppPaths) -> Result<Option<LocalApiInfo>> {
     let server = match Server::http("127.0.0.1:0") {
         Ok(server) => server,
         Err(error) => {

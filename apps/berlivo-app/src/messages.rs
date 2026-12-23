@@ -1,9 +1,36 @@
 //! Messages passed between the UI thread, the keyboard hook, tray and the
 //! local API server.
 
-use std::sync::mpsc::SyncSender;
+use std::sync::mpsc::{SendError, Sender, SyncSender};
 
+use eframe::egui;
 use serde_json::Value;
+
+/// Command channel to the GUI thread that also wakes egui.
+///
+/// When the main window is hidden to the tray, winit stops delivering redraw
+/// events; without an explicit `request_repaint()` a command sent from the
+/// tray/menu thread, the global keyboard hook, the local API thread or the
+/// floating HUD's WndProc would sit in the channel until the window happened
+/// to be shown. Every producer therefore sends through this handle so hidden
+/// recording starts, stops and API calls take effect immediately.
+#[derive(Clone)]
+pub struct UiSender {
+    tx: Sender<AppCommand>,
+    ctx: egui::Context,
+}
+
+impl UiSender {
+    pub fn new(tx: Sender<AppCommand>, ctx: egui::Context) -> Self {
+        Self { tx, ctx }
+    }
+
+    pub fn send(&self, command: AppCommand) -> Result<(), SendError<AppCommand>> {
+        let result = self.tx.send(command);
+        self.ctx.request_repaint();
+        result
+    }
+}
 
 /// Logical shortcut actions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

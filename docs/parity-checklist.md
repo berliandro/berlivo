@@ -7,7 +7,41 @@ models/OpenCode.
 Full feature enumeration studied from Hex 3.9.0: `docs/hex-feature-inventory.md`.
 Provider/API verification: `docs/providers.md`. Last updated: 2026-12-23.
 
-## 0. Verified evidence snapshot (v0.4.0)
+## 0. Verified evidence snapshot (v0.5.0)
+
+- [x] v0.5.0 published: <https://github.com/berliandro/berlivo/releases/tag/v0.5.0>
+      with `berlivo-app.exe` (9,304,064 B), `berlivo.exe` (3,709,440 B),
+      `berlivo-setup.exe` (13,615,104 B), `Berlivo-0.5.0-windows-x64.zip` and
+      `SHA256SUMS.txt`; git tag `v0.5.0`.
+- [x] `berlivo --version` and `berlivo-setup --version` report `0.5.0` (installer from a
+      console via `Start-Process -RedirectStandardOutput`; `--dry-run` prints normally).
+- [x] `cargo fmt --all -- --check`, `cargo test --workspace` and
+      `cargo clippy --workspace --all-targets -- -D warnings` pass (incl. new app icon test).
+- [x] **Tray / hidden-to-tray recording fixed.** Root cause: winit/eframe only runs `update`
+      for a *shown* window, so `ViewportCommand::Visible(false)` froze the app: tray menu
+      actions, global shortcuts and local API calls queued until the window was shown again.
+      Fix: (a) every command producer sends through `UiSender`, which calls
+      `egui::Context::request_repaint()`; (b) closing to tray or launching hidden parks the
+      main window off-screen (`-32000,-32000`) with `WS_EX_TOOLWINDOW` (no taskbar/Alt-Tab
+      button) but keeps it shown to winit; restore resets style, position and maximized state.
+      Verified in the release build: sent `WM_CLOSE` → window parked at
+      `(-21333,-21333)` with `ex=0x400` (toolwindow), then `POST /dictation start` answered in
+      41 ms with `recording` and the HUD captured over the desktop; cancel and
+      `POST /window show` restored `(360,220)-(1560,980)` and `ex=0x262416`.
+- [x] **Taskbar / Start Menu icon + no console window.** `berlivo-app.exe` and
+      `berlivo-setup.exe` now carry embedded multi-size icons (16/24/32/48/64/128/256 `.ico`)
+      and Win32 version metadata via `winresource` at build time; runtime tray/window icons
+      draw the same acoustic mark. PE subsystem check: app `2 (WINDOWS_GUI)`, setup
+      `2 (WINDOWS_GUI)`, CLI `3 (WINDOWS_CUI)`. Launching the release app shows only the
+      `Berlivo` main window (no console window); `WM_GETICON` returns non-zero big/small icons;
+      extracted exe icon is 32×32 with the record-red centre bar. Setup attaches to the parent
+      console when started from a terminal, still shows errors in a native dialog when
+      double-clicked, and silently replaces 0.4.0 in place (verified installed 0.5.0 files and
+      the Start Menu shortcut pointing at the app exe,0 icon).
+- [x] Fatal startup errors show a native message box and stay in `startup-error.txt`; a panic
+      hook writes `crash.txt` in the per-user log directory before aborting.
+
+## 0.04 Historical evidence snapshot (v0.4.0)
 
 - [x] v0.4.0 published: <https://github.com/berliandro/berlivo/releases/tag/v0.4.0>
       with `berlivo-app.exe` (9,255,936 B), `berlivo.exe` (3,709,440 B),

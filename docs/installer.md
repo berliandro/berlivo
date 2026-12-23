@@ -18,6 +18,15 @@ cargo build --release -p berlivo-setup
 `apps\berlivo-installer\build-installer.ps1` runs both commands and copies the
 three executables to `dist\`.
 
+Release `berlivo-app.exe` and `berlivo-setup.exe` are Windows GUI-subsystem
+executables with the multi-size `apps\berlivo-app\assets\berlivo.ico` icon and
+version metadata embedded by their `build.rs` (via `winresource`). Launching
+the app from the Start Menu, taskbar or the silent installer therefore never
+opens a console window. When `berlivo-setup.exe` is run from cmd/PowerShell it
+attaches to the parent console for `--version`, `--help` and error output; when
+double-clicked, errors appear in a native dialog. `berlivo.exe` remains a
+console app for its CLI.
+
 If the release binaries are missing (for example a plain `cargo check`), the
 build script embeds empty placeholders and prints a `cargo:warning`. The
 resulting installer still compiles but refuses to run with:

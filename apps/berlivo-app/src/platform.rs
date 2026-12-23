@@ -329,20 +329,20 @@ static HUD_LAYER_HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::Atomi
 #[cfg(windows)]
 static HUD_LAYER_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 #[cfg(windows)]
-static HUD_KEY_TX: std::sync::Mutex<Option<std::sync::mpsc::Sender<crate::messages::AppCommand>>> =
+static HUD_KEY_TX: std::sync::Mutex<Option<crate::messages::UiSender>> =
     std::sync::Mutex::new(None);
 
 /// Register the GUI command channel so the focused HUD window can emit
 /// Enter/Space (finish) and Esc (cancel) transport actions.
 #[cfg(windows)]
-pub fn set_hud_key_sender(tx: std::sync::mpsc::Sender<crate::messages::AppCommand>) {
+pub fn set_hud_key_sender(tx: crate::messages::UiSender) {
     if let Ok(mut slot) = HUD_KEY_TX.lock() {
         *slot = Some(tx);
     }
 }
 
 #[cfg(not(windows))]
-pub fn set_hud_key_sender(_tx: std::sync::mpsc::Sender<crate::messages::AppCommand>) {}
+pub fn set_hud_key_sender(_tx: crate::messages::UiSender) {}
 
 /// Present one premultiplied sRGB RGBA frame (row-major, top-down, `width` x
 /// `height` physical pixels) on the HUD's layered window at physical `(x, y)`.
@@ -710,6 +710,138 @@ pub fn focus_window(hwnd: isize) {
 #[cfg(not(windows))]
 pub fn focus_window(_hwnd: isize) {}
 
+#[cfg(windows)]
+struct ParkedWindow {
+    hwnd: isize,
+    ex_style: isize,
+    left: i32,
+    top: i32,
+    width: i32,
+    height: i32,
+    maximized: bool,
+}
+
+#[cfg(windows)]
+static PARKED_WINDOW: std::sync::Mutex<Option<ParkedWindow>> = std::sync::Mutex::new(None);
+
+/// Hide the main window to the tray while keeping it *visible* to winit.
+///
+/// winit/eframe only delivers `RedrawRequested` (and therefore runs `update`)
+/// for a shown window; `ShowWindow(SW_HIDE)` stops the update loop, so tray
+/// menu items, global shortcuts and local-API calls would not be processed
+/// until the window is restored. Instead the window is parked far off-screen
+/// without a taskbar/Alt-Tab button (`WS_EX_TOOLWINDOW`) but stays shown, so
+/// redraw requests keep waking the UI thread immediately.
+#[cfg(windows)]
+pub fn park_window(title: &str) -> bool {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, GetWindowLongPtrW, GetWindowRect, IsZoomed, SetWindowLongPtrW, SetWindowPos,
+        ShowWindow, GWL_EXSTYLE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE,
+        SW_SHOWNOACTIVATE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    };
+    let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: Win32 window style/position calls on the live main window; all
+    // structs are initialized and the title is NUL-terminated.
+    unsafe {
+        let Ok(hwnd) = FindWindowW(PCWSTR::null(), PCWSTR(wide.as_ptr())) else {
+            return false;
+        };
+        if hwnd.0.is_null() {
+            return false;
+        }
+        let mut guard = match PARKED_WINDOW.lock() {
+            Ok(guard) => guard,
+            Err(_) => return false,
+        };
+        if guard.is_some() {
+            return true;
+        }
+        let mut rect = RECT::default();
+        if GetWindowRect(hwnd, &mut rect).is_err() {
+            return false;
+        }
+        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let maximized = IsZoomed(hwnd).as_bool();
+        let width = (rect.right - rect.left).max(640);
+        let height = (rect.bottom - rect.top).max(480);
+        let parked_style = (ex_style | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize);
+        let _ = ShowWindow(hwnd, SW_HIDE);
+        let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, parked_style);
+        let _ = SetWindowPos(
+            hwnd,
+            HWND(std::ptr::null_mut()),
+            -32000,
+            -32000,
+            width,
+            height,
+            SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        *guard = Some(ParkedWindow {
+            hwnd: hwnd.0 as isize,
+            ex_style,
+            left: rect.left,
+            top: rect.top,
+            width,
+            height,
+            maximized,
+        });
+        true
+    }
+}
+
+#[cfg(not(windows))]
+pub fn park_window(_title: &str) -> bool {
+    false
+}
+
+/// Restore the main window from its parked tray state.
+#[cfg(windows)]
+pub fn restore_window(_title: &str) -> bool {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE,
+        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOW, SW_SHOWMAXIMIZED,
+    };
+    let parked = match PARKED_WINDOW.lock() {
+        Ok(mut guard) => guard.take(),
+        Err(_) => None,
+    };
+    let Some(p) = parked else {
+        return false;
+    };
+    // SAFETY: p.hwnd was captured from the live main window while parking.
+    unsafe {
+        let hwnd = HWND(p.hwnd as *mut core::ffi::c_void);
+        let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, p.ex_style);
+        let _ = SetWindowPos(
+            hwnd,
+            HWND(std::ptr::null_mut()),
+            p.left,
+            p.top,
+            p.width,
+            p.height,
+            SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
+        let _ = ShowWindow(hwnd, SW_SHOW);
+        focus_window(p.hwnd);
+        // focus_window uses SW_RESTORE; re-apply maximize afterwards so a
+        // window hidden from a maximized state comes back maximized.
+        if p.maximized {
+            let _ = ShowWindow(hwnd, SW_SHOWMAXIMIZED);
+            let _ = SetForegroundWindow(hwnd);
+        }
+    }
+    true
+}
+
+#[cfg(not(windows))]
+pub fn restore_window(_title: &str) -> bool {
+    false
+}
+
 /// Running process names (lower-case exe names with extension).
 #[cfg(windows)]
 pub fn running_process_names() -> Vec<String> {
@@ -993,4 +1125,45 @@ pub fn take_screenshot(folder: &std::path::Path, copy: bool) -> Result<PathBuf> 
         }
     }
     Ok(path)
+}
+
+/// Set the explicit Windows AppUserModelID for taskbar grouping/jump lists.
+#[cfg(windows)]
+pub fn set_app_user_model_id() {
+    use windows::core::PCWSTR;
+    let id: Vec<u16> = "Berliandro.Berlivo\0".encode_utf16().collect();
+    // SAFETY: id is NUL-terminated and lives for the duration of the call.
+    unsafe {
+        let _ =
+            windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(PCWSTR(id.as_ptr()));
+    }
+}
+
+#[cfg(not(windows))]
+pub fn set_app_user_model_id() {}
+
+/// Show a native error dialog. A windowed release exe has no console, so this
+/// is the only visible channel for fatal startup errors.
+#[cfg(windows)]
+pub fn show_error_dialog(title: &str, message: &str) {
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        MessageBoxW, MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MB_TOPMOST,
+    };
+    let title: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+    let message: Vec<u16> = message.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: both strings are NUL-terminated; the call is synchronous.
+    unsafe {
+        let _ = MessageBoxW(
+            None,
+            PCWSTR(message.as_ptr()),
+            PCWSTR(title.as_ptr()),
+            MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+pub fn show_error_dialog(title: &str, message: &str) {
+    eprintln!("{title}: {message}");
 }

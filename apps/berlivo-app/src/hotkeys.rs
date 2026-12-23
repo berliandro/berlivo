@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
-use crate::messages::{AppCommand, HotkeyAction, HotkeyKind};
+use crate::messages::{AppCommand, HotkeyAction, HotkeyKind, UiSender};
 
 /// Set by the app so the hook can take Escape only while a toggled/locked
 /// recording is active.
@@ -253,14 +253,14 @@ struct HookState {
     hold_through_keys: bool,
     /// Share trigger chords with other apps instead of swallowing them.
     share_shortcut: bool,
-    tx: Sender<AppCommand>,
+    tx: UiSender,
 }
 
 thread_local! {
     static STATE: RefCell<Option<HookState>> = const { RefCell::new(None) };
 }
 
-fn emit(tx: &Sender<AppCommand>, action: HotkeyAction, kind: HotkeyKind) {
+fn emit(tx: &UiSender, action: HotkeyAction, kind: HotkeyKind) {
     let _ = tx.send(AppCommand::Hotkey(action, kind));
 }
 
@@ -491,7 +491,7 @@ unsafe extern "system" fn keyboard_proc(
 
 /// Spawn the dedicated hook thread. Returns a channel for live binding updates.
 pub fn spawn_hook(
-    cmd_tx: Sender<AppCommand>,
+    cmd_tx: UiSender,
     initial_bindings: Vec<(HotkeyAction, String)>,
     double_tap_lock: bool,
     hold_through_keys: bool,
@@ -600,7 +600,7 @@ fn run_hook_loop(config_rx: Receiver<HookConfig>) {
             }
         }
         // Flush delayed releases (double-tap detection window).
-        let mut due: Vec<(HotkeyAction, Sender<AppCommand>)> = Vec::new();
+        let mut due: Vec<(HotkeyAction, UiSender)> = Vec::new();
         STATE.with(|cell| {
             if let Some(state) = cell.borrow_mut().as_mut() {
                 let now = Instant::now();

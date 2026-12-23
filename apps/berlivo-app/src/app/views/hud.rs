@@ -22,7 +22,6 @@
 //! 4. While the HUD is not active the layered window is hidden (`hide`).
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Sender;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -31,7 +30,7 @@ use eframe::egui::{self, Color32, Pos2, Rect, Vec2};
 use super::super::hardware::bar;
 use super::super::hardware::oled::{BarContent, BarWave, ScreenLamp};
 use super::hud_soft::SoftHud;
-use crate::messages::AppCommand;
+use crate::messages::UiSender;
 use crate::platform;
 
 // ---------------------------------------------------------------------------
@@ -96,7 +95,7 @@ static HUD_SOFT: Mutex<Option<SoftHud>> = Mutex::new(None);
 
 /// Register the GUI command channel so the focused HUD window can emit
 /// Enter/Space (finish) and Esc (cancel) transport actions.
-pub fn set_command_sender(tx: Sender<AppCommand>) {
+pub fn set_command_sender(tx: UiSender) {
     platform::set_hud_key_sender(tx);
 }
 

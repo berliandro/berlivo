@@ -52,5 +52,8 @@ licence text ship under `apps/berlivo-app/assets/icons/lucide/`.
 
 Berlivo is built on open-source crates from crates.io (MIT / Apache-2.0),
 including eframe/egui, cpal, arboard, reqwest, serde, clap, hound, regex, image,
-tiny_http, tray-icon, sha2, semver and windows. Their licenses are available in
-their respective packages and `cargo metadata` / `cargo deny` output.
+tiny_http, tray-icon, sha2, semver and windows. Windows resources (icon and
+version metadata) are compiled at build time by **winresource** (MIT,
+<https://github.com/BenjaminRi/winresource>), with toml/toml_writer/
+serde_spanned/winnow as build-time dependencies. Their licenses are available
+in their respective packages and `cargo metadata` / `cargo deny` output.

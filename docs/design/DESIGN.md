@@ -236,6 +236,13 @@ tokens joined with `-`.
 
 ## 6. Shell and views
 
+- **Desktop identity + tray mode**: release `berlivo-app.exe` and `berlivo-setup.exe` embed the
+  multi-size acoustic-mark icon (`apps/berlivo-app/assets/berlivo.ico`) and Win32 version
+  metadata; both are GUI-subsystem executables (no console window on launch). Closing to the
+  tray or launching hidden parks the main window off-screen as a `WS_EX_TOOLWINDOW` (no
+  taskbar/Alt-Tab button) while keeping it shown to winit so tray menu actions, shortcuts and
+  local API commands wake egui immediately; the HUD still appears over the desktop while
+  recording. Tray left click restores the window.
 - **Frameless window + custom title bar**: main window undecorated
   (`ViewportBuilder::with_decorations(false)`), default **1200×760** outer = 40 px title bar +
   1200×720 content (minimum 1000×640). Title bar: three-bar acoustic mark with record-red centre,

@@ -16,6 +16,7 @@ const BINARIES: [&str; 2] = ["berlivo-app.exe", "berlivo.exe"];
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=../../apps/berlivo-app/assets/berlivo.ico");
     for name in BINARIES {
         if let Some(variable) = override_env(name) {
             println!("cargo:rerun-if-env-changed={variable}");
@@ -23,6 +24,7 @@ fn main() {
     }
     let manifest_dir =
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
+    compile_windows_resources(&manifest_dir);
     let workspace_root = manifest_dir
         .parent()
         .and_then(Path::parent)
@@ -65,6 +67,34 @@ fn main() {
             }
         }
     }
+}
+
+/// Embed the same app icon + version metadata into berlivo-setup.exe so
+/// Explorer and Add/Remove Programs show a branded installer instead of a
+/// generic console executable.
+fn compile_windows_resources(manifest_dir: &Path) {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
+    let icon = manifest_dir
+        .join("..")
+        .join("berlivo-app")
+        .join("assets")
+        .join("berlivo.ico");
+    let mut res = winresource::WindowsResource::new();
+    res.set_icon(&icon.to_string_lossy());
+    res.set("ProductName", "Berlivo");
+    res.set("FileDescription", "Berlivo Setup");
+    res.set("OriginalFilename", "berlivo-setup.exe");
+    res.set("InternalName", "berlivo-setup");
+    res.set("CompanyName", "Berliandro");
+    res.set("LegalCopyright", "Copyright (c) Berliandro");
+    res.set("FileVersion", &version);
+    res.set("ProductVersion", &version);
+    res.set_language(0x0409);
+    res.compile()
+        .expect("compiling Berlivo Setup Windows icon + version resources");
 }
 
 fn override_env(name: &str) -> Option<&'static str> {

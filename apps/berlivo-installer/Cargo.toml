@@ -17,12 +17,16 @@ clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
+[build-dependencies]
+winresource = "0.1.34"
+
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = [
     "Win32_Foundation",
     "Win32_System_Registry",
     "Win32_UI_Shell",
     "Win32_System_Com",
+    "Win32_System_Console",
     "Win32_System_Threading",
     "Win32_UI_WindowsAndMessaging",
     "Win32_Storage_FileSystem",
