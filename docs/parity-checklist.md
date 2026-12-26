@@ -66,9 +66,34 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-26.
       `.cargo/audit.toml`); `scripts/check.ps1` exit 0; `scripts/release.ps1
       -SkipTests` + `scripts/verify-release.ps1` exit 0 (PE subsystem
       app/setup 2, CLI 3; icon 7 images + version resources; metadata 0.6.0;
-      SHA256SUMS and zip bytes/docs). Live update verification
-      (`live_updates` + installed 0.5.1 → 0.6.0 through the updater) is
-      recorded in the follow-up commit after publication.
+      SHA256SUMS and zip bytes/docs). Published v0.6.0 as Latest with the five
+      assets; `gh release view v0.6.0` digests equal local `SHA256SUMS.txt`
+      (app `44d17f28…`, CLI `57ded061…`, setup `4da80fb1…`, zip `2109e487…`
+      = 12,876,138 B, SHA256SUMS `23828f42…`).
+- [x] **Live update from installed 0.5.1 to published 0.6.0.** Ignored test
+      `cargo test -p berlivo-core --test live_updates -- --ignored --nocapture`
+      passed: live release 0.6.0 verified (app 9,544,704 bytes, CLI 3,757,568
+      bytes, checksums OK). Installed the official v0.5.1 setup (SHA-256
+      `1fce1a81…`, 0.5.1), launched with scratch `BERLIVO_HOME` and
+      `BERLIVO_START_PANE=about`; About auto-check showed "UPDATE AVAILABLE
+      v0.5.1 → v0.6.0" with `INSTALL & RESTART` (screenshot
+      `%TEMP%\berlivo-qa\update-step0.png`). A physical click on the button
+      downloaded/staged, spawned the helper, exited and relaunched: installed
+      `berlivo-app.exe`/`berlivo.exe` became 0.6.0, a new process ran from the
+      install dir, `local\updates` kept only `check-cache.json` (staged
+      `v0.6.0` cleaned), logs showed `available 0.6.0`, `restarting into
+      0.6.0`, `started`.
+      **Limitations found:** the 0.5.1 helper predates delayed self-cleanup, so
+      `berlivo.old.exe` remained after this first in-app update, and the
+      installed `berlivo-setup.exe` / Add/Remove `DisplayVersion` stay 0.5.1
+      until setup is re-run (re-running 0.6.0 setup updated the setup copy and
+      DisplayVersion to 0.6.0 and swept the leftover; final dir = exactly three
+      exes). Future updates use the 0.6.0 helper, which schedules deletion of
+      its own renamed image and sweeps backups (unit-tested). Also: running
+      setup over an app launched with a *custom* `BERLIVO_HOME` leaves
+      `berlivo-app.old` because the installer's `berlivo quit` uses the default
+      home; after quitting that test app, re-running setup swept it. Normal
+      same-home installs are unaffected.
 
 ## Post-0.5.1 professional-readiness evidence (main, included in 0.6.0)
 

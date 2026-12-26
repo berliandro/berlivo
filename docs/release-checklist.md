@@ -147,6 +147,14 @@ correctly refuses it.
       cmd /c "cargo test -p berlivo-core --test live_updates -- --ignored --nocapture"
 
       Retry once if the API/Atom cache lags.
+- [ ] End-to-end in-app update: install the previous release's setup, launch it
+      on About (e.g. `BERLIVO_START_PANE=about` with a scratch `BERLIVO_HOME`),
+      click **Install & restart** after the check shows the new version, then
+      verify the installed app/CLI report the new version, the new process runs
+      from the install dir, and `local\updates` no longer holds the staged
+      folder. Re-run the new setup once to refresh the installed uninstaller
+      copy/DisplayVersion and sweep any old-helper `*.old.exe` left by a
+      pre-0.6.0 updater.
 - [ ] Download at least `berlivo-setup.exe` and `SHA256SUMS.txt` from the
       release page and verify the digest locally.
 - [ ] Install/upgrade check: run the new `berlivo-setup.exe` over the previous
