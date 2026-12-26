@@ -43,6 +43,12 @@ const SHADOW_DX: f32 = -6.0;
 const SHADOW_DY: f32 = 16.0;
 /// Peak alpha at the silhouette edge (scaled by the caller's strength).
 const SHADOW_PEAK: f32 = 0.44;
+/// In-page hero bar (Dictate deck): lighter than the floating HUD so the
+/// shadow reads as a soft contact shadow over the light studio panels instead
+/// of a heavy dark halo. Effective peak alpha = 0.44 × 0.30 ≈ 0.13.
+const HERO_SHADOW_STRENGTH: f32 = 0.30;
+/// Floating desktop HUD strength (kept tuned for compositing over other apps).
+const HUD_SHADOW_STRENGTH: f32 = 0.54;
 
 /// Extra shadow reach (logical px) a caller must reserve around the bar body:
 /// `(left, top, right, bottom)`.
@@ -98,15 +104,16 @@ fn paint_shadow(painter: &Painter, body: Rect, s: f32, strength: f32) {
 /// the slab rect (use [`body_size`] to keep the 5.56:1 aspect); the shadow
 /// feathers outside `body`, so leave room around it.
 pub fn paint(ctx: &Context, painter: &Painter, body: Rect, content: &oled::BarContent) {
-    // Slightly lighter than the floating HUD so the in-page float reads softly
-    // over the light studio panels instead of smearing over its neighbours.
-    paint_inner(ctx, painter, body, content, true, 0.46);
+    // Soft contact shadow for the in-page hero bar: same SDF/blur geometry as
+    // the HUD, but much lower peak alpha so it reads gently over the light
+    // studio panels instead of forming a dark halo.
+    paint_inner(ctx, painter, body, content, true, HERO_SHADOW_STRENGTH);
 }
 
 /// Paint the symmetric floating HUD bar: same slab, two brass jacks and
 /// centered OLED, with one soft cast shadow tuned for desktop compositing.
 pub fn paint_hud(ctx: &Context, painter: &Painter, body: Rect, content: &oled::BarContent) {
-    paint_inner(ctx, painter, body, content, true, 0.54);
+    paint_inner(ctx, painter, body, content, true, HUD_SHADOW_STRENGTH);
 }
 
 /// Paint the bar body only (no surrounding cast shadow): used when a window
@@ -374,8 +381,28 @@ fn band(body_poly: &[Pos2], x0: f32, y0: f32, x1: f32, y1: f32) -> Vec<Pos2> {
     poly
 }
 
-/// Unused helper guard for gradient reuse.
-#[allow(dead_code)]
 fn _keep_gradient_mesh(poly: &[Pos2], p0: Pos2, p1: Pos2) -> Shape {
     Shape::mesh(gradient_mesh(poly, p0, p1, &ALUMINUM_FACE_STOPS, 8))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn effective_peak(strength: f32) -> f32 {
+        SHADOW_PEAK * strength
+    }
+
+    #[test]
+    fn hero_shadow_is_softer_than_the_hud_shadow() {
+        // Main-tab (hero) peak alpha is ~0.13 (was 0.46 × 0.44 ≈ 0.20).
+        let hero = effective_peak(HERO_SHADOW_STRENGTH);
+        let hud = effective_peak(HUD_SHADOW_STRENGTH);
+        assert!((hero - 0.132).abs() < 1e-4, "hero peak {hero}");
+        assert!(hero < 0.16, "hero peak {hero}");
+        assert!(hero < hud, "hero {hero} should be softer than HUD {hud}");
+        // Shadow reach used for layout stays positive and symmetric in blur.
+        let (left, top, right, bottom) = shadow_extents(115.0);
+        assert!(left > 0.0 && top > 0.0 && right > 0.0 && bottom > 0.0);
+    }
 }

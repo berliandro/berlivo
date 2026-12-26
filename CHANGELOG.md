@@ -5,6 +5,14 @@ summarised from `README.md` and `docs/parity-checklist.md`.
 
 ## Unreleased — post-0.5.1 professional readiness
 
+### UI
+
+- Main-tab (hero) bar shadow softened: `bar::paint` now uses
+  `HERO_SHADOW_STRENGTH = 0.30` (was 0.46), dropping the effective peak alpha
+  from ≈0.20 to ≈0.13 while keeping the same SDF, blur, offset and layout
+  extents. Floating HUD shadow stays at 0.54. `docs/screenshots/dictate.png`
+  refreshed.
+
 ### Release engineering
 
 - `scripts/release.ps1` runs cargo through `cmd /c` (Windows PowerShell 5 no

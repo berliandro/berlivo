@@ -295,7 +295,8 @@ gates and optional Authenticode signing (`docs/release-checklist.md`), stale
 backup cleanup + fixed installer self-delete, dynamic tray labels/icon with
 real-click verification, window placement persistence with work-area clamping,
 updater retries/cache/rollback + PE validation, minidump/redacted rotating logs
-+ About support bundle, AccessKit accessibility names/roles, and lower
++ About support bundle, AccessKit accessibility names/roles, a softer
+main-tab hero shadow (strength 0.30; HUD unchanged), and lower
 parked-idle CPU. Details and verified evidence: `CHANGELOG.md`,
 `docs/parity-checklist.md`, `docs/security.md`, `docs/architecture.md`.
 

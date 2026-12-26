@@ -415,3 +415,7 @@ licence files.
 - **About → Diagnostics**: new flat section below Activity with two secondary keys
   (`Copy diagnostics`, `Save support bundle`) and a one-line status message; prose follows the
   same measure and typography as neighbouring sections.
+- **Shadow hierarchy**: the in-page hero bar (Dictate deck) uses a softer contact shadow
+  (`HERO_SHADOW_STRENGTH = 0.30`, effective peak alpha ≈0.13 over the light studio panels) than
+  the floating desktop HUD (`HUD_SHADOW_STRENGTH = 0.54`, ≈0.24) so it never reads as a heavy
+  dark halo; SDF shape, blur `170s`, offset `(-6s, +16s)` and reserved extents are identical.

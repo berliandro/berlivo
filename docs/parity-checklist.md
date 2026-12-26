@@ -209,6 +209,14 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-26.
       **Not done:** full CycloneDX SBOM, `cargo deny`, and cleanup of the
       unrelated working-tree leftovers (`docs/design/wood-bg.svg` modification,
       `docs/prompt/`, `research/`) which were left untouched.
+- [x] **Main-tab (hero) bar shadow softened.** `bar::paint` uses a dedicated
+      `HERO_SHADOW_STRENGTH = 0.30` instead of 0.46, so the effective peak alpha
+      at the silhouette drops from ≈0.20 to ≈0.13 (HUD stays 0.54, effective
+      ≈0.24). Shadow SDF, blur `170s`, offset `(-6s, +16s)` and layout extents
+      are unchanged; unit test `hero_shadow_is_softer_than_the_hud_shadow`
+      locks the ratio. Captured the Dictate pane at 150% DPI
+      (`soft_dictate.png`) and refreshed `docs/screenshots/dictate.png`: the
+      dark halo around the slab is now a gentle contact shadow.
 - [x] **Screenshots refreshed.** `refresh_shots.ps1` + `shots_to_docs.py`
       recaptured all 12 panes (dictate, history, vocabulary, modes, meetings,
       capture, models, labs, settings, about, palette, onboarding) from the
