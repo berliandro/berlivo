@@ -15,8 +15,11 @@ cargo build --release -p berlivo-setup
 
 `target\release\berlivo-setup.exe` is the installer. It contains
 `berlivo-app.exe` and `berlivo.exe`; you only ship the one file.
-`apps\berlivo-installer\build-installer.ps1` runs both commands and copies the
-three executables to `dist\`.
+`scripts\release.ps1` runs tests, both builds, optional Authenticode signing
+(app + CLI before the installer so the embedded payloads are signed too),
+packaging into `dist\` and the `scripts\verify-release.ps1` gates. See
+`docs\release-checklist.md`. The older `build-installer.ps1` helper only runs
+the two builds for local testing and does not produce a verified release.
 
 Release `berlivo-app.exe` and `berlivo-setup.exe` are Windows GUI-subsystem
 executables with the multi-size `apps\berlivo-app\assets\berlivo.ico` icon and
@@ -74,10 +77,11 @@ apps do not.
 
 Uninstall asks the app to quit, removes the Start Menu and Desktop shortcuts,
 the `Run` value `Berlivo`, the uninstall registry entry and the install
-directory from the user `PATH`, deletes the three executables (the running
-setup schedules its own deletion through a hidden `cmd`), and removes the
-directory when empty. User data in `%APPDATA%\Berlivo` and
-`%LOCALAPPDATA%\Berlivo` is kept unless `--purge` is passed.
+directory from the user `PATH`, deletes the three executables plus any stale
+`*.old` / `*.new` backup artifacts (the running setup schedules its own
+deletion through a hidden `cmd`), and removes the directory when empty. User
+data in `%APPDATA%\Berlivo` and `%LOCALAPPDATA%\Berlivo` is kept unless
+`--purge` is passed.
 
 ## Testing without touching the machine
 
