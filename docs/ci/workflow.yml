@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain versions
+        shell: pwsh
+        run: |
+          rustc --version
+          cargo --version
+
+      - name: Format check
+        run: cargo fmt --all -- --check
+
+      - name: Workspace tests
+        run: cargo test --workspace
+
+      - name: Clippy (warnings are errors)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Dependency audit (RustSec)
+        run: |
+          cargo install cargo-audit --locked
+          cargo audit
+
+      - name: Release build, signing gate and post-build verification
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\release.ps1 -SkipTests
+
+      - name: CycloneDX SBOM
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\generate-sbom.ps1 -Out sbom.cdx.json
+
+      - name: Upload release artifacts and SBOM
+        uses: actions/upload-artifact@v4
+        with:
+          name: berlivo-release-dist
+          path: |
+            dist/
+            sbom.cdx.json
+          if-no-files-found: error

@@ -21,7 +21,56 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-26.
       `cargo fmt --all -- --check`, `cargo test --workspace`, clippy `-D warnings` pass;
       visual screenshots recaptured.
 
-## Post-0.5.1 professional-readiness evidence (main, unreleased)
+## 0.6.0 Verified evidence snapshot (2026-12-26)
+
+- [x] v0.6.0 published: <https://github.com/berliandro/berlivo/releases/tag/v0.6.0>
+      with `berlivo-app.exe` (9,544,704 B), `berlivo.exe` (3,757,568 B),
+      `berlivo-setup.exe` (13,905,920 B), `Berlivo-0.6.0-windows-x64.zip` and
+      `SHA256SUMS.txt`; git tag `v0.6.0`. Unsigned (no certificate configured;
+      SmartScreen note kept).
+- [x] **Shadow hierarchy:** main-tab hero bar `HERO_SHADOW_STRENGTH = 0.30`
+      (effective peak ≈0.13) and floating HUD `HUD_SHADOW_STRENGTH = 0.44`
+      (effective peak ≈0.19; `BERLIVO_HUD_DUMP=1` max shadow alpha 49/255,
+      edges 0, bbox `(16,10)-(701,203)`). Rail slab and palette/onboarding/toast
+      overlays stayed at peak 0.060. `docs/screenshots/` refreshed for 0.6.0
+      (12 panes + both HUD PNGs).
+- [x] **Accessibility labels + contrast:** all inline toggles now carry labels
+      (Labs lab name, Models "Smart code-switching" / "Enable <provider>",
+      Modes "Rewrite with a cloud text model", Settings "Launch at login";
+      generic `toggle` wrapper removed). `scripts/qa/a11y-qa.ps1` passed on the
+      0.6.0 release build: Settings pane **16 named CheckBoxes, 0 generic
+      `Toggle`**; UIA Invoke on `Start dictation` → `recording`, cancel →
+      `idle`; UIA Toggle on `Sound effects` → `settings.json` updated. Status
+      inks darkened to `#185536` (ready), `#663f00` (warn), `#8c2118`
+      (danger); unit tests verify every text/status ink ≥4.5:1 on all five
+      aluminum surfaces (min 4.56) and key labels on record-red/graphite fills.
+      Manual Narrator / Accessibility Insights walkthrough still not run.
+- [x] **Security + QA automation:** constant-time bearer-token comparison
+      (`constant_time_eq`, test passes); `scripts/qa/` now holds
+      `winstate-qa.ps1`, `tray-qa.ps1`, `a11y-qa.ps1`, `perf-qa.ps1` + README,
+      and all passed against the 0.6.0 release build. `winstate-qa.ps1`:
+      placement/maximize/minimize/hide/off-screen clamp `(5000,4000)` →
+      `690,425 1500×950`, hidden launch `(-32000,-32000) exstyle 0x190` and
+      restore. `tray-qa.ps1`: real overflow button, right-click popup, Start /
+      Stop dictation clicks, recording tooltip/badge, hide + left-click
+      restore, Quit exits and removes `local-api.json`. `perf-qa.ps1` (20 s
+      parked idle, 150% DPI): v0.5.1 baseline 937.5 ms CPU = 4.69% of one core,
+      163.6 MB WS, 22.2 ms wake vs 0.6.0 437.5–468.8 ms = 2.19–2.34%, 148.6 MB
+      WS, 6.4–7.4 ms wake into `recording`. `scripts/generate-sbom.ps1` emits
+      CycloneDX 1.5 with 281 Windows-target components; CI workflow template
+      `docs/ci/workflow.yml` added. **Unverified:** not yet copied to
+      `.github/workflows/` or executed on GitHub Actions (the push token lacks
+      `workflow` scope).
+- [x] **Release gates:** `cargo audit` 0.23.0 exit 0 (564 lockfile packages,
+      10 allowed unmaintained informational warnings, Linux-only ignores in
+      `.cargo/audit.toml`); `scripts/check.ps1` exit 0; `scripts/release.ps1
+      -SkipTests` + `scripts/verify-release.ps1` exit 0 (PE subsystem
+      app/setup 2, CLI 3; icon 7 images + version resources; metadata 0.6.0;
+      SHA256SUMS and zip bytes/docs). Live update verification
+      (`live_updates` + installed 0.5.1 → 0.6.0 through the updater) is
+      recorded in the follow-up commit after publication.
+
+## Post-0.5.1 professional-readiness evidence (main, included in 0.6.0)
 
 - [x] **Release automation.** `scripts/release.ps1` runs cargo through `cmd /c`,
       builds app + CLI, optionally signs them before building the installer

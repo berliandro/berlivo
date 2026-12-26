@@ -511,7 +511,7 @@ pub(super) fn pane_settings(app: &mut BerlivoApp, ui: &mut Ui) {
                     "Starts Berlivo when you sign in to Windows (current-user Run key, no admin rights).",
                     TOGGLE_RAIL_W,
                     |ui| {
-                        if toggle(ui, &mut launch).changed() {
+                        if theme::toggle_labeled(ui, &mut launch, "Launch at login").changed() {
                             launch_changed = true;
                         }
                     },

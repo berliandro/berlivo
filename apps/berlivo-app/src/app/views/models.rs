@@ -185,7 +185,7 @@ fn routing_card(app: &mut BerlivoApp, ui: &mut Ui) {
                 );
             });
             ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                if toggle(ui, &mut smart).changed() {
+                if theme::toggle_labeled(ui, &mut smart, "Smart code-switching").changed() {
                     app.settings.routing.smart_code_switch = smart;
                     app.save_settings();
                 }
@@ -681,11 +681,13 @@ fn provider_card(app: &mut BerlivoApp, ui: &mut Ui, provider: ProviderId, secret
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let mut enabled = settings_enabled;
-                    let response = toggle(ui, &mut enabled).on_hover_text(if settings_enabled {
-                        "Enabled"
-                    } else {
-                        "Disabled"
-                    });
+                    let toggle_name = format!("Enable {title}");
+                    let response = theme::toggle_labeled(ui, &mut enabled, &toggle_name)
+                        .on_hover_text(if settings_enabled {
+                            "Enabled"
+                        } else {
+                            "Disabled"
+                        });
                     if response.changed() {
                         match provider {
                             ProviderId::Groq => app.settings.providers.groq.enabled = enabled,

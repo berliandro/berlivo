@@ -3,7 +3,7 @@
 All notable changes to Berlivo are documented here. Releases before 0.5.1 are
 summarised from `README.md` and `docs/parity-checklist.md`.
 
-## Unreleased — post-0.5.1 professional readiness
+## 0.6.0 — Professional readiness and post-0.5.1 polish (2026-12-26)
 
 ### UI
 
@@ -20,6 +20,39 @@ summarised from `README.md` and `docs/parity-checklist.md`.
   (palette/onboarding/toast) shadows were reviewed and left unchanged;
   `docs/screenshots/hud-recording.png` and `hud-processing.png` refreshed
   (dump: max shadow alpha 49/255 ≈ 0.19, edges 0, bbox `(16,10)-(701,203)`).
+
+### Accessibility, security and automation (0.6.0)
+
+- Every remaining inline hardware toggle now carries an explicit
+  screen-reader label (Labs: lab name; Models: "Smart code-switching" and
+  "Enable <provider>"; Modes: "Rewrite with a cloud text model"; Settings:
+  "Launch at login"; all `setting_toggle`/`toggle_row` rows use their title).
+  The Settings pane exposes 16 named CheckBoxes and 0 generic `Toggle`
+  entries under AccessKit/UI Automation; unlabeled generic wrapper removed.
+- Status text inks darkened to pass WCAG AA 4.5:1 on every aluminum surface
+  (`STATUS_READY_INK #185536`, `STATUS_WARN_INK #663f00`,
+  `STATUS_DANGER_INK #8c2118`); unit tests verify body/secondary/caption/
+  status inks against face-high through recess surfaces and key labels on
+  record-red/graphite fills.
+- Local API bearer-token check compares bytes in constant time
+  (`api.rs::constant_time_eq`, unit-tested).
+- Interactive QA scripts now live in `scripts/qa/` (`winstate-qa.ps1`,
+  `tray-qa.ps1`, `a11y-qa.ps1`, `perf-qa.ps1` + README) and all passed
+  against the 0.6.0 release build (Settings checkboxes 16 named / 0 generic).
+- `scripts/generate-sbom.ps1` emits a minimal CycloneDX 1.5 JSON SBOM from
+  `cargo metadata --locked --filter-platform x86_64-pc-windows-msvc`
+  (281 Windows-target components).
+- Added CI workflow template `docs/ci/workflow.yml`: fmt, workspace tests,
+  clippy `-D warnings`, `cargo install cargo-audit --locked` + `cargo audit`,
+  `scripts/release.ps1 -SkipTests`, SBOM generation and artifact upload on
+  `windows-latest`. The push token lacks `workflow` scope, so it is a template
+  (copy to `.github/workflows/ci.yml` with a workflow-scoped token) and has not
+  run on GitHub Actions yet.
+- 0.6.0 release assets: `berlivo-app.exe` (9,544,704 B), `berlivo.exe`
+  (3,757,568 B), `berlivo-setup.exe` (13,905,920 B),
+  `Berlivo-0.6.0-windows-x64.zip`, `SHA256SUMS.txt`; `cargo audit` exit 0
+  (10 allowed unmaintained informational warnings, Linux-only ignores
+  documented in `.cargo/audit.toml`).
 
 ### Release engineering
 

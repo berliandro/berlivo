@@ -1,6 +1,6 @@
 # Security and dependency audit
 
-Last updated: 2026-12-26 (post-0.5.1). Re-run these checks before every release.
+Last updated: 2026-12-26 (0.6.0). Re-run these checks before every release.
 
 ## Dependency audit (`cargo audit` 0.23.0)
 
@@ -29,8 +29,18 @@ will drop the old quick-xml/zbus chain even from the lockfile.
 
 `cargo-deny` is not installed on the build machine; licence and advisory
 coverage here comes from `cargo audit` + `THIRD_PARTY_NOTICES.md` +
-`Cargo.lock`. A full CycloneDX SBOM has not been generated (no generator
-installed); `Cargo.lock` is the authoritative package inventory.
+`Cargo.lock`. `scripts/generate-sbom.ps1` produces a minimal **CycloneDX 1.5**
+JSON SBOM (281 components) from
+`cargo metadata --locked --format-version 1 --filter-platform x86_64-pc-windows-msvc`
+so Linux-only optional crates are excluded; CI uploads it as `sbom.cdx.json`
+alongside `dist\`. The generated SBOM is a build artifact, not committed.
+`docs/ci/workflow.yml` is the CI workflow template (fmt, workspace tests,
+clippy `-D warnings`, `cargo audit`, `scripts/release.ps1 -SkipTests` build +
+verification gates and SBOM generation on `windows-latest`). The current push
+token lacks GitHub's `workflow` scope, so the file is kept under `docs/ci/`
+and must be copied to `.github/workflows/ci.yml` with a workflow-scoped token;
+it has not run on Actions yet. The interactive `scripts/qa/*.ps1` checks stay
+manual because they need a real desktop/tray.
 
 ## Code signing
 
@@ -55,6 +65,9 @@ configured (`-RequireSigning`). See `docs/release-checklist.md`.
 - The token is never written to logs, settings or the support bundle.
   `local-api.json` is removed on app exit and before the shutdown reply where
   applicable. Requests without `Authorization: Bearer <token>` receive HTTP 401.
+- The bearer check compares bytes in constant time (`api.rs::constant_time_eq`,
+  unit-tested for equal, differing, and different-length inputs) so token
+  mismatches do not leak timing information.
 
 ## Logs and diagnostics
 

@@ -552,7 +552,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "berlivo"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -571,7 +571,7 @@ dependencies = [
 
 [[package]]
 name = "berlivo-app"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -598,7 +598,7 @@ dependencies = [
 
 [[package]]
 name = "berlivo-core"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -620,14 +620,14 @@ dependencies = [
 
 [[package]]
 name = "berlivo-hardware"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "egui",
 ]
 
 [[package]]
 name = "berlivo-setup"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "berlivo-core",

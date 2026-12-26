@@ -568,11 +568,6 @@ pub fn labeled_multiline(
     })
 }
 
-/// Hardware toggle (recessed aluminum capsule + graphite thumb).
-pub fn toggle(ui: &mut Ui, value: &mut bool) -> Response {
-    theme::toggle(ui, value)
-}
-
 /// Settings row: title + description on the left (≤560 px), control
 /// right-aligned, clamped to [`ROW_MAX_W`], 12 px vertical padding, recessed
 /// seam below. No nested card.

@@ -529,7 +529,13 @@ pub(super) fn pane_modes(app: &mut BerlivoApp, ui: &mut Ui) {
                                     "Rewrite with a cloud text model",
                                     "Uses Gemini 3.5 Flash-Lite by default; falls back to Groq's chat model.",
                                     |ui| {
-                                        if toggle(ui, &mut enabled).changed() {
+                                        if theme::toggle_labeled(
+                                            ui,
+                                            &mut enabled,
+                                            "Rewrite with a cloud text model",
+                                        )
+                                        .changed()
+                                        {
                                             app.ui.mode_editor.rewrite_enabled = enabled;
                                             app.ui.mode_editor.dirty = true;
                                         }

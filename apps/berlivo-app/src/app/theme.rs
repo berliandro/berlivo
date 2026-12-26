@@ -315,12 +315,8 @@ pub fn slider(
     super::hardware::slider::horizontal(ui, value, range, width, readout)
 }
 
-/// 38x22 hardware toggle. Toggles on click (or Space/Enter while focused).
-pub fn toggle(ui: &mut Ui, value: &mut bool) -> Response {
-    super::hardware::toggle::toggle(ui, value, &super::hardware::toggle::ToggleConfig::default())
-}
-
-/// Hardware toggle with an explicit screen-reader label (the setting title).
+/// 38x22 hardware toggle. Toggles on click (or Space/Enter while focused) and
+/// carries an explicit screen-reader label (the setting/row title).
 pub fn toggle_labeled(ui: &mut Ui, value: &mut bool, label: &str) -> Response {
     super::hardware::toggle::toggle_with_label(ui, value, label)
 }

@@ -15,6 +15,9 @@ cargo's stderr output into a terminating `NativeCommandError` when
       `docs/design/PRODUCT.md` when behavior or geometry changed.
 - [ ] Run the dependency audit: `cargo audit` (see `docs/security.md`; exits 0
       with `.cargo/audit.toml`, remaining warnings are unmaintained-informational).
+- [ ] Run the interactive desktop QA from `scripts\qa\` against the new
+      release build (`winstate-qa.ps1`, `tray-qa.ps1`, `a11y-qa.ps1`,
+      `perf-qa.ps1`; see `scripts\qa\README.md`).
 - [ ] Run all checks:
 
       powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1
@@ -132,6 +135,8 @@ correctly refuses it.
           "dist\Berlivo-X.Y.Z-windows-x64.zip" dist\SHA256SUMS.txt `
           --title "Berlivo X.Y.Z" --notes-file <notes.md>
 
+- [ ] Optional: generate a CycloneDX SBOM (`scripts\generate-sbom.ps1 -Out
+      sbom.cdx.json`) and attach it to the release notes or CI artifact.
 - [ ] Verify the uploaded digests with `gh release view vX.Y.Z` (GitHub shows
       `sha256:` digests per asset) and compare them with the local
       `Get-FileHash` values in `dist\SHA256SUMS.txt`. `gh release list` must

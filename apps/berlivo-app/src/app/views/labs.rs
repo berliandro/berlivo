@@ -292,7 +292,9 @@ pub(super) fn pane_labs(app: &mut BerlivoApp, ui: &mut Ui) {
                                                 Layout::right_to_left(Align::Min),
                                                 |ui| {
                                                     if let Some(mut value) = toggleable {
-                                                        if toggle(ui, &mut value).changed() {
+                                                        if theme::toggle_labeled(ui, &mut value, lab.name)
+                                                            .changed()
+                                                        {
                                                             let _ =
                                                                 app.settings.set_lab(lab.id, value);
                                                             if lab.id == "meeting-tags" {

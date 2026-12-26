@@ -155,9 +155,11 @@ pub const TEXT_SECONDARY_INK: Color32 = Color32::from_rgb(0x2f, 0x35, 0x3c);
 pub const TEXT_CAPTION_INK: Color32 = Color32::from_rgb(0x3a, 0x40, 0x47);
 pub const TEXT_CAPTION_SOFT: Color32 = Color32::from_rgb(0x4c, 0x50, 0x54);
 /// Status inks tuned for light aluminum. Lamps still use the kit lamp colors.
-pub const STATUS_READY_INK: Color32 = Color32::from_rgb(0x1f, 0x66, 0x42);
-pub const STATUS_WARN_INK: Color32 = Color32::from_rgb(0x84, 0x58, 0x0c);
-pub const STATUS_DANGER_INK: Color32 = Color32::from_rgb(0xa8, 0x2a, 0x1f);
+// Status inks are darkened enough to pass WCAG AA (4.5:1) for normal-size
+// text on every aluminum surface, including the darkest recess well.
+pub const STATUS_READY_INK: Color32 = Color32::from_rgb(0x18, 0x55, 0x36);
+pub const STATUS_WARN_INK: Color32 = Color32::from_rgb(0x66, 0x3f, 0x00);
+pub const STATUS_DANGER_INK: Color32 = Color32::from_rgb(0x8c, 0x21, 0x18);
 pub const TEXT_ON_RECORD: Color32 = RECORD_KEY_INK;
 
 // ---------------------------------------------------------------------------
@@ -287,3 +289,70 @@ pub const ALUMINUM_FACE_STOPS: [(f32, Color32); 5] = [
     (0.75, ALU_FACE_80),
     (1.0, ALU_FACE_HI),
 ];
+
+#[cfg(test)]
+mod contrast_tests {
+    use super::*;
+
+    fn linear(channel: u8) -> f64 {
+        let v = channel as f64 / 255.0;
+        if v <= 0.039_28 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    }
+
+    fn relative_luminance(color: Color32) -> f64 {
+        0.2126 * linear(color.r()) + 0.7152 * linear(color.g()) + 0.0722 * linear(color.b())
+    }
+
+    pub(super) fn contrast(a: Color32, b: Color32) -> f64 {
+        let (la, lb) = (relative_luminance(a), relative_luminance(b));
+        let (hi, lo) = if la > lb { (la, lb) } else { (lb, la) };
+        (hi + 0.05) / (lo + 0.05)
+    }
+
+    #[test]
+    fn text_and_status_inks_pass_wcag_aa_on_every_aluminum_surface() {
+        let surfaces = [
+            ("ALU_FACE_HI", ALU_FACE_HI),
+            ("ALU_FACE_80", ALU_FACE_80),
+            ("ALU_FACE_MID", ALU_FACE_MID),
+            ("ALU_RECESS_FACE", ALU_RECESS_FACE),
+            ("ALU_RECESS", ALU_RECESS),
+        ];
+        let inks = [
+            ("TEXT_STRONG", TEXT_STRONG),
+            ("TEXT_BODY", TEXT_BODY),
+            ("TEXT_SECONDARY", TEXT_SECONDARY_INK),
+            ("TEXT_CAPTION", TEXT_CAPTION_INK),
+            ("LABEL_INK", LABEL_INK),
+            ("STATUS_READY", STATUS_READY_INK),
+            ("STATUS_WARN", STATUS_WARN_INK),
+            ("STATUS_DANGER", STATUS_DANGER_INK),
+        ];
+        for (surface_name, surface) in surfaces {
+            for (ink_name, ink) in inks {
+                let ratio = contrast(ink, surface);
+                assert!(
+                    ratio >= 4.5,
+                    "{ink_name} on {surface_name} is only {ratio:.2}:1"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn hardware_key_labels_pass_wcag_aa() {
+        // Record-red primary key uses near-black ink; graphite keys use light labels.
+        assert!(contrast(RECORD_KEY_INK, ACCENT) >= 4.5, "record key label");
+        for fill in [KEY_GRAPHITE_FILL, KEY_GRAPHITE_HOVER, KEY_GRAPHITE_PRESSED] {
+            let ratio = contrast(GRAPHITE_LABEL, fill);
+            assert!(ratio >= 4.5, "graphite key label is only {ratio:.2}:1");
+        }
+        // Graphite ON-state segmented pill uses the same light label on the
+        // darker graphite tone.
+        assert!(contrast(GRAPHITE_LABEL, GRAPHITE_MID) >= 4.5);
+    }
+}
