@@ -10,8 +10,16 @@ summarised from `README.md` and `docs/parity-checklist.md`.
 - Main-tab (hero) bar shadow softened: `bar::paint` now uses
   `HERO_SHADOW_STRENGTH = 0.30` (was 0.46), dropping the effective peak alpha
   from ≈0.20 to ≈0.13 while keeping the same SDF, blur, offset and layout
-  extents. Floating HUD shadow stays at 0.54. `docs/screenshots/dictate.png`
-  refreshed.
+  extents. `docs/screenshots/dictate.png` refreshed.
+- Floating HUD shadow softened as well: `HUD_SHADOW_STRENGTH` 0.54 → 0.44,
+  dropping its effective peak alpha from ≈0.24 to ≈0.19. The HUD bitmap
+  composited over white/light/dark/mixed backgrounds showed a dense dark
+  halo (19,396 shadow pixels in the 41–60 alpha band out of 65,555), which the
+  softer setting turns into a gentle floating shadow while still separating
+  the slab from white documents. Rail slab and floating overlay
+  (palette/onboarding/toast) shadows were reviewed and left unchanged;
+  `docs/screenshots/hud-recording.png` and `hud-processing.png` refreshed
+  (dump: max shadow alpha 49/255 ≈ 0.19, edges 0, bbox `(16,10)-(701,203)`).
 
 ### Release engineering
 

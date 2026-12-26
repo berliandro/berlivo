@@ -195,10 +195,11 @@ the logotype bay: slab = left jack cap + centered OLED + right jack cap, mirrore
 points with body **400.1×72** at `(40, 32)`; classic compact surface **352×112** with body
 **288.9×52** at `(32, 24)`. One shadow is painted for the whole slab as a single rounded-box SDF
 field: a wide Gaussian-like bell falloff (blur `170s`, offset `(-6s, +16s)`, normalised to 0 at
-the feather limit), peak alpha `0.44 × strength` (softer: effective peak ≈0.20 hero / 0.24 HUD).
-Strength: HUD 0.54, in-app hero bar 0.46. Margins contain the full shadow extents, so the feather
-fades to alpha 0 on all four bitmap edges (verified via `BERLIVO_HUD_DUMP=1`: 720×225 px, edge
-alpha 0, non-zero bbox `(16,9)-(702,203)`). The colour strip is not drawn on any bar.
+the feather limit), peak alpha `0.44 × strength` (effective peak ≈0.13 hero / ≈0.19 HUD).
+Strength: HUD 0.44 (softened from 0.54), in-app hero bar 0.30 (softened from 0.46). Margins contain
+the full shadow extents, so the feather fades to alpha 0 on all four bitmap edges (verified via
+`BERLIVO_HUD_DUMP=1`: 720×225 px, edge alpha 0, non-zero bbox `(16,10)-(701,203)`, max shadow
+alpha 49/255 ≈ 0.19). The colour strip is not drawn on any bar.
 
 **Same-frame compositing — no readback latency.**
 
@@ -415,7 +416,10 @@ licence files.
 - **About → Diagnostics**: new flat section below Activity with two secondary keys
   (`Copy diagnostics`, `Save support bundle`) and a one-line status message; prose follows the
   same measure and typography as neighbouring sections.
-- **Shadow hierarchy**: the in-page hero bar (Dictate deck) uses a softer contact shadow
-  (`HERO_SHADOW_STRENGTH = 0.30`, effective peak alpha ≈0.13 over the light studio panels) than
-  the floating desktop HUD (`HUD_SHADOW_STRENGTH = 0.54`, ≈0.24) so it never reads as a heavy
-  dark halo; SDF shape, blur `170s`, offset `(-6s, +16s)` and reserved extents are identical.
+- **Shadow hierarchy**: the in-page hero bar (Dictate deck) uses a soft contact shadow
+  (`HERO_SHADOW_STRENGTH = 0.30`, effective peak alpha ≈0.13 over the light studio panels) and
+  the floating desktop HUD is slightly deeper (`HUD_SHADOW_STRENGTH = 0.44`, ≈0.19, softened from
+  0.54 after compositing the HUD bitmap over white/light/dark/photo-like backgrounds showed a dense
+  dark halo around the slab) so neither reads as a heavy halo; SDF shape, blur `170s`, offset
+  `(-6s, +16s)` and reserved extents are identical. The rail slab and floating overlays
+  (palette/onboarding/toast) keep their light feathered stack shadows (peak 0.060).

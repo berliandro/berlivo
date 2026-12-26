@@ -47,8 +47,11 @@ const SHADOW_PEAK: f32 = 0.44;
 /// shadow reads as a soft contact shadow over the light studio panels instead
 /// of a heavy dark halo. Effective peak alpha = 0.44 × 0.30 ≈ 0.13.
 const HERO_SHADOW_STRENGTH: f32 = 0.30;
-/// Floating desktop HUD strength (kept tuned for compositing over other apps).
-const HUD_SHADOW_STRENGTH: f32 = 0.54;
+/// Floating desktop HUD strength: still deeper than the in-page hero so the
+/// floating bar separates from white documents, but softened from 0.54 after
+/// compositing the HUD bitmap over light/dark/mixed backgrounds showed a dense
+/// dark halo around the slab. Effective peak alpha = 0.44 × 0.44 ≈ 0.19.
+const HUD_SHADOW_STRENGTH: f32 = 0.44;
 
 /// Extra shadow reach (logical px) a caller must reserve around the bar body:
 /// `(left, top, right, bottom)`.
@@ -400,6 +403,11 @@ mod tests {
         let hud = effective_peak(HUD_SHADOW_STRENGTH);
         assert!((hero - 0.132).abs() < 1e-4, "hero peak {hero}");
         assert!(hero < 0.16, "hero peak {hero}");
+        assert!((hud - 0.1936).abs() < 1e-4, "hud peak {hud}");
+        assert!(
+            hud < 0.21,
+            "hud peak {hud} should be softer than 0.54 × 0.44 ≈ 0.24"
+        );
         assert!(hero < hud, "hero {hero} should be softer than HUD {hud}");
         // Shadow reach used for layout stays positive and symmetric in blur.
         let (left, top, right, bottom) = shadow_extents(115.0);

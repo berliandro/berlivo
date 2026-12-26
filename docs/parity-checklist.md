@@ -217,12 +217,31 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-26.
       locks the ratio. Captured the Dictate pane at 150% DPI
       (`soft_dictate.png`) and refreshed `docs/screenshots/dictate.png`: the
       dark halo around the slab is now a gentle contact shadow.
+- [x] **Floating HUD shadow softened after background-composite review.**
+      `BERLIVO_HUD_DUMP=1` bitmap at the previous `HUD_SHADOW_STRENGTH = 0.54`
+      had a dense shadow core: 19,396 of 65,555 shadow pixels in the 41–60
+      alpha band, peak shadow alpha 61/255 ≈ 0.239, darkest at logical
+      `(42, 97)` lower-left of the slab. Compositing that bitmap over white,
+      light studio, mock document (text/red/blue blocks) and dark
+      code-editor-like backgrounds showed a broad dark halo over white/light
+      content while the shadow is essentially invisible on dark content.
+      Softening `HUD_SHADOW_STRENGTH` to 0.44 (effective peak ≈0.19, still
+      deeper than the hero's ≈0.13) produces a gentle floating shadow that
+      still separates the slab from a white document; the rail slab
+      (peak 0.060, spread 8) and palette/onboarding/toast overlays (peak
+      0.060, spread 18) looked subtle and contained, so they were left
+      unchanged. Verified with a fresh dump (720×225, edges alpha 0, bbox
+      `(16,10)-(701,203)`, max shadow alpha 49/255 ≈ 0.192), the
+      `hero_shadow_is_softer_than_the_hud_shadow` test, and recaptured
+      `docs/screenshots/hud-recording.png` / `hud-processing.png` with
+      `hud_shot.ps1` (rec/proc previews).
 - [x] **Screenshots refreshed.** `refresh_shots.ps1` + `shots_to_docs.py`
       recaptured all 12 panes (dictate, history, vocabulary, modes, meetings,
       capture, models, labs, settings, about, palette, onboarding) from the
       current debug build at 1800×1140 physical, resized to 1200×760 in
       `docs/screenshots/`; dictate/about visually spot-checked (v0.5.1, flat
-      hardware UI unchanged). HUD images were already from 0.5.1.
+      hardware UI unchanged). HUD images were refreshed again after the HUD
+      shadow softening (rec/proc previews, 900×280).
 - [x] **Automated verification.** `scripts/verify-release.ps1` is the
       reproducible gate for PE subsystem/icon/version, SHA256SUMS and zip
       integrity; the tray, window-state, accessibility, performance and CLI
