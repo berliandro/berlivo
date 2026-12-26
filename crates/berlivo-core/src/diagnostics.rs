@@ -192,8 +192,144 @@ mod tests {
         assert!(redacted.contains("[redacted]"));
         assert!(redacted.starts_with("groq [redacted] gemini [redacted] openai [redacted]"));
         // Ordinary text survives untouched.
-        let plain = "Berlivo 0.5.1 started; saved 3 files; error: no API key configured for groq";
+        let plain = "Berlivo 0.6.0 started; saved 3 files; error: no API key configured for groq";
         assert_eq!(redact_secrets(plain), plain);
+    }
+
+    #[test]
+    fn redacts_every_supported_credential_shape() {
+        // Every provider/GitHub/Slack prefix, bearer variant and token field the
+        // diagnostics module documents. Each secret substring must be gone and
+        // replaced by the redaction marker.
+        let cases: &[(&str, &str)] = &[
+            (
+                "groq gsk_abcdefghijklmnopqrstuvwxyz123456",
+                "gsk_abcdefghijkl",
+            ),
+            ("xai xai-abcdefghijklmnop1234", "xai-abcdefghijkl"),
+            (
+                "openai sk-proj-abcdef1234567890",
+                "sk-proj-abcdef1234567890",
+            ),
+            (
+                "anthropic sk-ant-api03-abcdef1234567890",
+                "sk-ant-api03-abcdef1234567890",
+            ),
+            (
+                "gemini AIzaSyA1234567890abcdefghijklmnopqrstuv",
+                "AIzaSyA1234567890abcdefghijklmnopqrstuv",
+            ),
+            (
+                "gh ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+                "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+            ),
+            (
+                "gh gho_abcdefghijklmnopqrstuv",
+                "gho_abcdefghijklmnopqrstuv",
+            ),
+            (
+                "gh ghu_abcdefghijklmnopqrstuv",
+                "ghu_abcdefghijklmnopqrstuv",
+            ),
+            (
+                "gh ghs_abcdefghijklmnopqrstuv",
+                "ghs_abcdefghijklmnopqrstuv",
+            ),
+            (
+                "gh ghr_abcdefghijklmnopqrstuv",
+                "ghr_abcdefghijklmnopqrstuv",
+            ),
+            (
+                "gh github_pat_abcdefghijklmnopqrstuvwxyz0123456789",
+                "github_pat_abcdefghijklmnopqrstuvwxyz0123456789",
+            ),
+            (
+                "slack xoxb-1234567890-abcdefghij",
+                "xoxb-1234567890-abcdefghij",
+            ),
+            (
+                "slack xoxp-1234567890-abcdefghij",
+                "xoxp-1234567890-abcdefghij",
+            ),
+            (
+                "slack xoxa-1234567890-abcdefghij",
+                "xoxa-1234567890-abcdefghij",
+            ),
+            (
+                "slack xoxr-1234567890-abcdefghij",
+                "xoxr-1234567890-abcdefghij",
+            ),
+            (
+                "slack xoxs-1234567890-abcdefghij",
+                "xoxs-1234567890-abcdefghij",
+            ),
+            (
+                "Authorization: Bearer abcdef1234567890.xyz",
+                "abcdef1234567890.xyz",
+            ),
+            ("authorization: bearer abcdefghijklmnop", "abcdefghijklmnop"),
+            ("Authorization: Bearer abcdefghijklmnop", "abcdefghijklmnop"),
+            ("api_key=abcdef123456", "abcdef123456"),
+            ("api-key: abcdef123456", "abcdef123456"),
+            ("X-API-Key: abcdef123456", "abcdef123456"),
+            ("{\"apiKey\":\"abcdef123456\"}", "abcdef123456"),
+            ("access_token=abcdef123456", "abcdef123456"),
+            ("refresh_token=abcdef123456", "abcdef123456"),
+            ("{\"id_token\":\"abcdef123456\"}", "abcdef123456"),
+            (
+                "{\"token\":\"deadbeefcafebabe0123456789\"}",
+                "deadbeefcafebabe",
+            ),
+            ("secret=abcdef123456", "abcdef123456"),
+            ("password=hunter2", "hunter2"),
+            ("{\"password\": \"hunter2\"}", "hunter2"),
+        ];
+        for (input, secret) in cases {
+            let redacted = redact_secrets(input);
+            assert!(
+                !redacted.contains(secret),
+                "leaked {secret} from {input}: {redacted}"
+            );
+            assert!(
+                redacted.contains("[redacted]"),
+                "missing marker for {input}: {redacted}"
+            );
+        }
+
+        // Multiple secrets on one line separated by `&`, `,` or spaces are all
+        // replaced independently (a field value stops at the delimiter).
+        let multi = "token=abcdef123456&api_key=xyz789abcdef, secret=verysecretvalue";
+        let redacted = redact_secrets(multi);
+        for leaked in ["abcdef123456", "xyz789abcdef", "verysecretvalue"] {
+            assert!(!redacted.contains(leaked), "leaked {leaked}: {redacted}");
+        }
+        assert_eq!(redacted.matches("[redacted]").count(), 3);
+
+        // Bearer markers with punctuation/plus/base64 padding are fully redacted.
+        for value in [
+            "abc+def/ghi=",
+            "eyJhbGciOiJIUzI1NiJ9.payload.sig",
+            "aaaa.bbbb.cccc",
+        ] {
+            let line = format!("Authorization: Bearer {value}");
+            let redacted = redact_secrets(&line);
+            assert!(!redacted.contains(value), "leaked {value}: {redacted}");
+            assert!(
+                redacted.contains("[redacted]"),
+                "missing marker: {redacted}"
+            );
+            assert!(!redacted.contains(&format!("Bearer {value}")));
+        }
+
+        // Ordinary prose and short values are not mangled into redaction noise.
+        for plain in [
+            "authorization required for this action",
+            "token count: 3",
+            "the secret garden",
+            "error: no API key configured for groq",
+        ] {
+            assert_eq!(redact_secrets(plain), plain, "plain text changed: {plain}");
+        }
     }
 
     #[test]

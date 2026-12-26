@@ -74,7 +74,15 @@ configured (`-RequireSigning`). See `docs/release-checklist.md`.
 - `process.log` and `berlivo.ndjson` pass through
   `berlivo_core::diagnostics::redact_secrets` (provider/GitHub/Slack key
   prefixes, `Bearer` tokens, `api_key`/`token`/`secret`/`password` fields) and
-  rotate at 1 MiB keeping `.1` and `.2`.
+  rotate at 1 MiB keeping `.1` and `.2`. Unit tests cover every supported
+  credential shape (all `gsk_`/`xai-`/`sk-`/`AIza`/`gh[pousr]_`/
+  `github_pat_`/`xox[abprs]-` prefixes, `Bearer` variants including
+  base64/punctuation, `api_key`/`apiKey`/`access_token`/`refresh_token`/
+  `id_token`/`token`/`secret`/`password`/`authorization` fields, multiple
+  secrets on one line) and confirm ordinary prose is left untouched. The
+  redactor targets bearer tokens and provider keys; `Authorization: Basic`/
+  `Digest` values are not redacted, but Berlivo only ever sends `Bearer`
+  headers and never logs request headers.
 - Panic reports write redacted `crash.txt`, `process.log` and a local minidump
   `crash-<timestamp>.dmp` (`MiniDumpWriteDump`, normal + data segments).
   **Note:** a minidump is a memory snapshot of the process and can contain

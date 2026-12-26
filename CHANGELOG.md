@@ -3,6 +3,15 @@
 All notable changes to Berlivo are documented here. Releases before 0.5.1 are
 summarised from `README.md` and `docs/parity-checklist.md`.
 
+## Unreleased — post-0.6.0 hardening
+
+- Added exhaustive `redact_secrets` tests in `berlivo-core` covering every
+  documented credential shape (provider/GitHub/Slack prefixes, bearer variants,
+  token/password fields, multi-secret lines, plain text untouched). No runtime
+  behavior changed after the 0.6.0 tag.
+- Recorded the independent post-publication re-verification of 0.6.0 and the
+  remaining unverified items in `docs/parity-checklist.md` (§0.6.0 snapshot).
+
 ## 0.6.0 — Professional readiness and post-0.5.1 polish (2026-12-26)
 
 ### UI

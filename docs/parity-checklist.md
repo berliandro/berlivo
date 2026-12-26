@@ -94,6 +94,29 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-26.
       `berlivo-app.old` because the installer's `berlivo quit` uses the default
       home; after quitting that test app, re-running setup swept it. Normal
       same-home installs are unaffected.
+- [x] **Independent post-publication re-verification (main `5991dc1`).**
+      Re-ran on 2026-12-26 after publication: `scripts/check.ps1` exit 0;
+      `cargo audit` exit 0 (564 packages, 10 allowed unmaintained warnings);
+      `scripts/verify-release.ps1 -DistDir dist -Version 0.6.0` exit 0
+      (unsigned note expected); local `SHA256SUMS.txt` hashes equal the
+      uploaded `gh release view v0.6.0` digests (app `44d17f28…`, CLI
+      `57ded061…`, setup `4da80fb1…`, zip `2109e487…` = 12,876,138 B);
+      `cargo test -p berlivo-core --test live_updates -- --ignored --nocapture`
+      passed live (release 0.6.0, app 9,544,704 B, CLI 3,757,568 B, checksums
+      OK); `scripts/generate-sbom.ps1 -Out <temp>` produced valid CycloneDX
+      1.5 JSON with 281 Windows-target components, 281 with licences, no
+      duplicate `bom-ref`s and all five workspace crates present; the installed
+      copy is 0.6.0 (`berlivo --version` / `berlivo-setup --version` 0.6.0,
+      `berlivo-app.exe` FileVersion/ProductVersion 0.6.0, Start Menu shortcut
+      target/icon `…\berlivo-app.exe,0`, uninstall `DisplayVersion 0.6.0`,
+      install dir = exactly three exes); `scripts/qa/a11y-qa.ps1` re-run on the
+      release build passed (16 named Settings CheckBoxes, 0 generic `Toggle`,
+      UIA Invoke on Start dictation → recording → cancel → idle, UIA Toggle on
+      Sound effects → `settings.json` updated); no unlabeled `toggle` helper
+      remains in the app; QA/CI/SBOM files contain no personal paths.
+      Exhaustive `redact_secrets` coverage was added in `diagnostics.rs` (all
+      provider/GitHub/Slack prefixes, bearer variants, token/password fields,
+      multi-secret lines, plain text untouched).
 
 ## Post-0.5.1 professional-readiness evidence (main, included in 0.6.0)
 
@@ -280,9 +303,12 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-26.
       covered in `docs/security.md` and by tests. `THIRD_PARTY_NOTICES.md`,
       `docs/architecture.md`, `docs/design/DESIGN.md`, `docs/design/PRODUCT.md`,
       `README.md` and new `CHANGELOG.md` / `docs/security.md` updated.
-      **Not done:** full CycloneDX SBOM, `cargo deny`, and cleanup of the
-      unrelated working-tree leftovers (`docs/design/wood-bg.svg` modification,
-      `docs/prompt/`, `research/`) which were left untouched.
+      **Follow-ups delivered in 0.6.0:** `scripts/generate-sbom.ps1` emits a
+      CycloneDX 1.5 SBOM (281 Windows-target components), interactive QA lives
+      in `scripts/qa/`, and `docs/ci/workflow.yml` is the CI template (not yet
+      run on Actions). `cargo deny` is still not installed, and the unrelated
+      working-tree leftovers (`docs/design/wood-bg.svg` modification,
+      `docs/prompt/`, `research/`) were left untouched.
 - [x] **Main-tab (hero) bar shadow softened.** `bar::paint` uses a dedicated
       `HERO_SHADOW_STRENGTH = 0.30` instead of 0.46, so the effective peak alpha
       at the silhouette drops from ≈0.20 to ≈0.13 (HUD stays 0.54, effective
@@ -318,17 +344,37 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-26.
       shadow softening (rec/proc previews, 900×280).
 - [x] **Automated verification.** `scripts/verify-release.ps1` is the
       reproducible gate for PE subsystem/icon/version, SHA256SUMS and zip
-      integrity; the tray, window-state, accessibility, performance and CLI
-      cache checks are scripted in the QA temp folder (`tray-qa.ps1`,
-      `winstate-qa.ps1`, `a11y-qa.ps1`, `perf-qa.ps1`) against release builds
-      with scratch `BERLIVO_HOME`s; installer shortcut target + icon path were
-      checked after every install/upgrade. The live updater test
-      (`cargo test -p berlivo-core --test live_updates -- --ignored`) stays
-      documented in `docs/release-checklist.md` for the next published release.
-- [ ] Still unverified: genuine clean VM / new Windows user profile (first-ever
-      HKCU/PATH state), updating from installed 0.5.1 to a later published
-      release, Authenticode `Valid` with a real CA certificate, manual
-      Narrator/Accessibility Insights and contrast passes.
+      integrity; the tray, window-state, accessibility and performance checks
+      live in `scripts/qa/` (`tray-qa.ps1`, `winstate-qa.ps1`, `a11y-qa.ps1`,
+      `perf-qa.ps1` + README) and run against release builds with scratch
+      `BERLIVO_HOME`s; installer shortcut target + icon path were checked after
+      every install/upgrade. The live updater test
+      (`cargo test -p berlivo-core --test live_updates -- --ignored`) ran for
+      0.6.0 (see the 0.6.0 snapshot above) and stays documented in
+      `docs/release-checklist.md` for the next published release.
+- [ ] Still unverified / open follow-ups after 0.6.0:
+      - genuine clean VM / brand-new Windows user profile (first-ever
+        HKCU/PATH state): this host is Windows 11 Home 10.0.26300 with
+        `WindowsSandbox.exe` absent and the Hyper-V PowerShell module
+        unavailable, so this check needs an external VM or a throwaway Windows
+        profile;
+      - Authenticode `Valid` with a real CA-issued certificate: no certificate
+        is available; the signing path was exercised only with a temporary
+        self-signed cert (rejected by the gate as expected);
+      - manual Narrator / Accessibility Insights walkthrough: Narrator exists,
+        Accessibility Insights for Windows is not installed, and a human
+        listening pass was not performed (automated WCAG AA contrast unit tests
+        and UIA role/name/Invoke/Toggle QA passed);
+      - CI template `docs/ci/workflow.yml` has not run on GitHub Actions: the
+        push token scopes are `gist, read:org, repo` (no `workflow` scope to
+        add `.github/workflows/ci.yml`);
+      - an in-app update driven by the 0.6.0 helper to a newer published
+        release: unit-tested only (`0.5.1 → 0.6.0` used the 0.5.1 helper; its
+        two leftover limitations are recorded in the 0.6.0 snapshot above);
+      - optional: `cargo-deny` is not installed; the CycloneDX SBOM is a CI
+        artifact, not one of the five release assets; parked-idle CPU is
+        ~2.2–2.3% of one core (2 s call-detection timer); multi-monitor /
+        multi-DPI clamping has unit-test coverage only.
 
 ## 0.049 Historical evidence snapshot (v0.5.0)
 
