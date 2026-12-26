@@ -12,6 +12,7 @@ pub mod audio;
 pub mod autostart;
 pub mod chinese;
 pub mod cleanup;
+pub mod diagnostics;
 pub mod gemini;
 pub mod groq;
 pub mod harness;

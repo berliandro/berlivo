@@ -638,17 +638,13 @@ fn run_hook_loop(_config_rx: Receiver<HookConfig>) {
 
 pub fn log_line(line: &str) {
     if let Ok(paths) = berlivo_core::AppPaths::discover() {
-        let _ = std::fs::create_dir_all(&paths.logs_dir);
-        let file = paths.logs_dir.join("process.log");
         let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
-        if let Ok(mut f) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(file)
-        {
-            use std::io::Write;
-            let _ = writeln!(f, "{stamp} {line}");
-        }
+        // Redacts credentials and rotates process.log once it exceeds 1 MiB.
+        berlivo_core::diagnostics::append_log_line(
+            &paths.logs_dir,
+            "process.log",
+            &format!("{stamp} {line}"),
+        );
     }
 }
 

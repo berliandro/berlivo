@@ -54,6 +54,11 @@ pub(super) fn pane_about(app: &mut BerlivoApp, ui: &mut Ui) {
                 hairline(ui);
 
                 ui.add_space(theme::S20);
+                diagnostics_section(app, ui);
+                ui.add_space(theme::S20);
+                hairline(ui);
+
+                ui.add_space(theme::S20);
                 credits_section(app, ui);
             });
             // Bottom padding: the scroll area always ends with 24 px.
@@ -224,6 +229,11 @@ fn updates_section(app: &mut BerlivoApp, ui: &mut Ui) {
                 theme::TEXT_SECONDARY,
                 false,
             );
+
+            if let Some(note) = info.cache_note.clone() {
+                ui.add_space(theme::S6);
+                prose(ui, note, 11.5, theme::STATUS_WARN);
+            }
 
             if app.ui.update.downloading {
                 let (done, total, asset) = app.ui.update.progress.clone();
@@ -663,6 +673,34 @@ fn activity_section(app: &mut BerlivoApp, ui: &mut Ui) {
     ui.add_space(theme::S12);
     let log_path = app.paths.logs_dir.join("berlivo.ndjson");
     micro_log_path(ui, "Full log", &log_path.display().to_string());
+}
+
+// ---------------------------------------------------------------------------
+// Diagnostics
+
+fn diagnostics_section(app: &mut BerlivoApp, ui: &mut Ui) {
+    heading(ui, "Diagnostics");
+    ui.add_space(theme::S8);
+    prose(
+        ui,
+        "Support bundle with version, OS, data paths, log sizes, state summary and recent activity. API keys, local-API tokens and settings contents are never included; log lines are redacted.",
+        12.0,
+        theme::TEXT_SECONDARY,
+    );
+    ui.add_space(theme::S12);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = theme::S8;
+        if secondary_button(ui, "Copy diagnostics").clicked() {
+            app.copy_diagnostics();
+        }
+        if secondary_button(ui, "Save support bundle").clicked() {
+            app.save_support_bundle();
+        }
+    });
+    if let Some(message) = app.ui.diagnostics_msg.clone() {
+        ui.add_space(theme::S8);
+        prose(ui, message, 11.5, theme::TEXT_SECONDARY);
+    }
 }
 
 fn activity_row(ui: &mut Ui, ts: i64, kind: &str, message: &str) {

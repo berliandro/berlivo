@@ -175,6 +175,7 @@ pub struct UiState {
     pub palette_open: bool,
     pub custom_transform: String,
     pub activity_filter: String,
+    pub diagnostics_msg: Option<String>,
     pub keyboard_layout_input: String,
     pub keyboard_model_input: String,
     pub keyboard_language_input: String,
@@ -231,6 +232,7 @@ impl Default for UiState {
             palette_open: false,
             custom_transform: String::new(),
             activity_filter: String::new(),
+            diagnostics_msg: None,
             keyboard_layout_input: String::new(),
             keyboard_model_input: String::new(),
             keyboard_language_input: String::new(),
@@ -508,25 +510,126 @@ impl BerlivoApp {
 
     pub fn log_event(&mut self, kind: &str, message: &str) {
         let stamp = now_ms();
+        // Redact credentials once, before the activity feed and the log file.
+        let message = berlivo_core::diagnostics::redact_secrets(message);
         self.recent_events
-            .push((stamp, kind.to_owned(), message.to_owned()));
+            .push((stamp, kind.to_owned(), message.clone()));
         if self.recent_events.len() > 200 {
             self.recent_events.remove(0);
         }
         let line = json!({"ts": stamp, "event": kind, "message": message});
-        let _ = std::fs::create_dir_all(&self.paths.logs_dir);
-        if let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(self.paths.logs_dir.join("berlivo.ndjson"))
-        {
-            use std::io::Write;
-            let _ = writeln!(file, "{line}");
-        }
+        // Redacts again defensively, rotates at 1 MiB, keeps two backups.
+        berlivo_core::diagnostics::append_log_line(
+            &self.paths.logs_dir,
+            "berlivo.ndjson",
+            &line.to_string(),
+        );
     }
 
     pub fn toast(&mut self, message: impl Into<String>) {
         self.ui.toast = Some((message.into(), Instant::now()));
+    }
+
+    /// Build the redacted support bundle: version, OS, paths, log metadata,
+    /// state summary and recent activity. Never includes keys or API tokens.
+    pub fn support_bundle_text(&self) -> String {
+        let secrets = self.secrets_store.load();
+        let providers: Vec<String> = ProviderId::BUILTIN
+            .iter()
+            .map(|provider| {
+                format!(
+                    "{}={}",
+                    provider.display_name().to_lowercase(),
+                    if secrets.status(provider.clone()).configured {
+                        "configured"
+                    } else {
+                        "not set"
+                    }
+                )
+            })
+            .collect();
+        let update_status = match &self.ui.update.info {
+            Some(info) => format!(
+                "available={} latest={} cached={}",
+                info.update_available, info.latest_version, info.from_cache
+            ),
+            None => "not checked".to_owned(),
+        };
+        let extra = vec![
+            format!("Engine state: {}", self.state_label()),
+            format!(
+                "Window hidden={} parked={}",
+                self.window_hidden, self.window_parked
+            ),
+            format!("Tray status: {:?}", self.tray_status()),
+            format!(
+                "Onboarding complete={} tray_hint_shown={}",
+                self.settings.general.onboarding_complete, self.settings.general.tray_hint_shown
+            ),
+            format!("Speech model: {}", self.settings.general.speech_model),
+            format!("Language: {}", self.settings.general.language),
+            format!("Providers (keys never included): {}", providers.join(", ")),
+            format!(
+                "Local API enabled={} (token is only in local-api.json and never included)",
+                self.settings.local_api.enabled
+            ),
+            format!(
+                "Updates repo={} channel={:?} check={update_status}",
+                self.settings.updates.repo, self.settings.updates.channel
+            ),
+            format!(
+                "History entries={} meetings={} vocabulary={}",
+                self.history.entries.len(),
+                self.meetings.meetings.len(),
+                self.settings.vocabulary.len()
+            ),
+            format!(
+                "Last error: {}",
+                self.last_error.clone().unwrap_or_else(|| "(none)".into())
+            ),
+        ];
+        berlivo_core::diagnostics::build_support_bundle(&self.paths, &extra, &self.recent_events)
+    }
+
+    pub fn copy_diagnostics(&mut self) {
+        let bundle = self.support_bundle_text();
+        match platform::set_clipboard_text(&bundle) {
+            Ok(()) => {
+                self.ui.diagnostics_msg = Some(
+                    "Diagnostics copied to clipboard — no API keys or tokens included.".into(),
+                );
+                self.toast("Diagnostics copied to clipboard.");
+                self.log_event("diagnostics", "copied support bundle to clipboard");
+            }
+            Err(error) => {
+                self.ui.diagnostics_msg = Some(format!("Could not copy diagnostics: {error}"));
+            }
+        }
+    }
+
+    pub fn save_support_bundle(&mut self) {
+        let bundle = self.support_bundle_text();
+        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+        let path = self
+            .paths
+            .logs_dir
+            .join(format!("support-bundle-{stamp}.txt"));
+        match std::fs::write(&path, bundle) {
+            Ok(()) => {
+                self.ui.diagnostics_msg = Some(format!(
+                    "Saved support bundle: {} (no API keys or tokens).",
+                    path.display()
+                ));
+                self.toast("Support bundle saved to the logs folder.");
+                self.log_event(
+                    "diagnostics",
+                    &format!("saved support bundle {}", path.display()),
+                );
+            }
+            Err(error) => {
+                self.ui.diagnostics_msg = Some(format!("Could not save support bundle: {error}"));
+            }
+        }
     }
 
     pub fn reload_settings(&mut self) {
@@ -2813,9 +2916,13 @@ impl BerlivoApp {
         self.ui.update.checking = true;
         self.ui.update.error = None;
         let settings = self.settings.updates.clone();
+        let cache_path = updates::check_cache_path(&self.paths.update_dir);
         let tx = self.worker_tx.clone();
         std::thread::spawn(move || {
-            let result = updates::check_for_update(VERSION, &settings).map_err(|e| e.to_string());
+            // Network first (API, then Atom feed). If both fail, a fresh cached
+            // result from the last successful check is used with a cache note.
+            let result = updates::check_for_update_cached(VERSION, &settings, &cache_path)
+                .map_err(|e| e.to_string());
             let _ = tx.send(WorkerEvent::UpdateChecked(result));
         });
     }

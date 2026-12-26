@@ -31,26 +31,99 @@ struct Args {
     self_test: Option<std::path::PathBuf>,
 }
 
+/// Write a small Windows minidump of this process for crash diagnostics.
+/// Returns the dump path when MiniDumpWriteDump succeeded.
+#[cfg(windows)]
+fn create_crash_minidump(logs_dir: &std::path::Path) -> Option<std::path::PathBuf> {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Diagnostics::Debug::{
+        MiniDumpNormal, MiniDumpWithDataSegs, MiniDumpWriteDump, MINIDUMP_TYPE,
+    };
+    use windows::Win32::System::Threading::GetCurrentProcess;
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let path = logs_dir.join(format!("crash-{stamp}.dmp"));
+    let file = std::fs::File::create(&path).ok()?;
+    // SAFETY: `file` stays open for the call and dbghelp writes this process's
+    // own memory. The dump contains no API keys beyond what is already in RAM.
+    let ok = unsafe {
+        MiniDumpWriteDump(
+            GetCurrentProcess(),
+            std::process::id(),
+            HANDLE(file.as_raw_handle()),
+            MINIDUMP_TYPE(MiniDumpNormal.0 | MiniDumpWithDataSegs.0),
+            None,
+            None,
+            None,
+        )
+        .is_ok()
+    };
+    drop(file);
+    if ok && path.metadata().map(|m| m.len() > 0).unwrap_or(false) {
+        Some(path)
+    } else {
+        let _ = std::fs::remove_file(&path);
+        None
+    }
+}
+
+#[cfg(not(windows))]
+fn create_crash_minidump(_logs_dir: &std::path::Path) -> Option<std::path::PathBuf> {
+    None
+}
+
+#[cfg(all(test, windows))]
+mod crash_dump_tests {
+    use super::create_crash_minidump;
+
+    #[test]
+    fn crash_minidump_writes_a_valid_mdmp() {
+        let dir = std::env::temp_dir().join(format!(
+            "berlivo-mdmp-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dump = create_crash_minidump(&dir).expect("MiniDumpWriteDump succeeds");
+        assert_eq!(dump.extension().and_then(|e| e.to_str()), Some("dmp"));
+        let bytes = std::fs::read(&dump).expect("read dump");
+        assert!(bytes.len() > 1024, "dump too small: {}", bytes.len());
+        assert_eq!(&bytes[..4], b"MDMP", "minidump signature");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 fn main() {
     // Crash diagnostics for a windowed release build: a panic writes the
-    // message + location to the per-user log directory before the abort.
+    // redacted message + location and a small minidump to the per-user log
+    // directory before the abort.
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let message = format!("Berlivo panic: {info}");
-        hotkeys::log_line(&message);
+        let redacted = berlivo_core::diagnostics::redact_secrets(&message);
+        hotkeys::log_line(&redacted);
         if let Ok(paths) = berlivo_core::AppPaths::discover() {
             let _ = std::fs::create_dir_all(&paths.logs_dir);
-            let _ = std::fs::write(paths.logs_dir.join("crash.txt"), &message);
+            let dump = create_crash_minidump(&paths.logs_dir);
+            let body = match dump {
+                Some(dump) => format!("{redacted}\nminidump: {}\n", dump.display()),
+                None => format!("{redacted}\nminidump: not written\n"),
+            };
+            let _ = std::fs::write(paths.logs_dir.join("crash.txt"), body);
         }
         default_hook(info);
     }));
     let args = Args::parse();
     if let Err(error) = run(args) {
         let message = format!("Berlivo failed to start: {error:#}");
-        hotkeys::log_line(&message);
+        let redacted = berlivo_core::diagnostics::redact_secrets(&message);
+        hotkeys::log_line(&redacted);
         let _ = berlivo_core::AppPaths::discover().map(|paths| {
             let _ = std::fs::create_dir_all(&paths.logs_dir);
-            let _ = std::fs::write(paths.logs_dir.join("startup-error.txt"), &message);
+            let _ = std::fs::write(paths.logs_dir.join("startup-error.txt"), &redacted);
         });
         eprintln!("{message}");
         platform::show_error_dialog("Berlivo", &message);

@@ -125,6 +125,44 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-26.
       after the first-frame park and restored `WS_EX_APPWINDOW`/its own
       off-screen position; re-asserting the tool-window style each hidden
       frame fixes it (`exstyle 0x190` confirmed).
+- [x] **Updater resilience, cache and staging rollback.**
+      `updates::get_with_retry` retries network errors/HTTP 408/5xx (and 429 or
+      rate-limited 403 on the Atom feed and downloads) up to 3 attempts with
+      exponential backoff from 250 ms, honouring a capped `Retry-After`; the API
+      check still falls back to the Atom feed immediately on 403/429. Downloads
+      retry transient failures/interrupted streams and never leave `.download`
+      temps. `check_for_update_cached` stores the last successful check in
+      `local\updates\check-cache.json` (12 h, same repo/channel) and returns it
+      with `from_cache: true` + a short `cache_note` (root cause) when both API
+      and feed fail; the CLI and About show the note. `stage_update` sweeps
+      stale `v*` directories and `*.download` files before staging and deletes
+      the version directory on any failure (rollback). Verified by
+      `tests/updates_resilience.rs` (mock server: API 503 ×2 then success =
+      3 calls; app download 503 retried; stale `v0.1.0` + `leftover.download`
+      removed when staging `v0.2.0`; tampered re-stage removes the version dir;
+      rate-limited API + feed-down returns cached `0.2.0` with `from_cache` and
+      note; missing cache returns the combined friendly error), existing
+      `updates_http` and `updates_feed_fallback` tests, and the release CLI:
+      live `berlivo check-for-updates --json` on 0.5.1 wrote the cache; rerun
+      with unreachable API/web bases exited 0 with `from_cache: true` and note
+      `GitHub could not be reached: GitHub API rate limit reached…` (mock env).
+- [x] **Crash diagnostics, log rotation, redaction, support bundle.**
+      Panic hook writes redacted `crash.txt`, `process.log` and a Windows
+      minidump `crash-<stamp>.dmp` (`MiniDumpWriteDump`, normal + data
+      segments); startup errors are redacted. `process.log` and
+      `berlivo.ndjson` now go through `berlivo_core::diagnostics::append_log_line`:
+      API keys (`gsk_`, `AIza`, `sk-`, `ghp_`/`github_pat_`, `xox?`), Bearer
+      tokens and `api_key`/`token`/`secret`/`password` fields become
+      `[redacted]`; files rotate at 1 MiB keeping `.1`/`.2` backups. About →
+      Diagnostics adds "Copy diagnostics" and "Save support bundle"
+      (`build_support_bundle`: version, OS/arch, paths, log file sizes,
+      engine/window/tray state, provider configured booleans, update status,
+      last error, last 30 redacted activity events; never reads `secrets.dat`
+      or `local-api.json`). Verified by core unit tests (`redact_secrets`,
+      rotation keeps ≤ cap + two backups, bundle contains metadata and no
+      tokens/keys) and app test `crash_minidump_writes_a_valid_mdmp` (MDMP
+      signature, >1 KiB). **Unverified:** clicking the two About buttons via
+      UI automation (unit-tested builder only).
 - [ ] Still unverified: genuine clean VM / new Windows user profile (first-ever
       HKCU/PATH state), and updating from installed 0.5.1 to a later
       published release.

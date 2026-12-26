@@ -2148,7 +2148,8 @@ fn cmd_logs(args: LogsArgs) -> Result<i32> {
 fn cmd_check_updates(json_out: bool) -> Result<i32> {
     let paths = AppPaths::discover()?;
     let settings = Settings::load(&paths).unwrap_or_default();
-    match updates::check_for_update(VERSION, &settings.updates) {
+    let cache_path = updates::check_cache_path(&paths.update_dir);
+    match updates::check_for_update_cached(VERSION, &settings.updates, &cache_path) {
         Ok(info) => {
             if json_out {
                 println!("{}", serde_json::to_string_pretty(&info)?);
@@ -2159,6 +2160,11 @@ fn cmd_check_updates(json_out: bool) -> Result<i32> {
                 );
             } else {
                 println!("Berlivo {} is up to date.", VERSION);
+            }
+            if !json_out {
+                if let Some(note) = &info.cache_note {
+                    eprintln!("note: {note}");
+                }
             }
             Ok(0)
         }
