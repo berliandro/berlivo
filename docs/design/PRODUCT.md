@@ -14,8 +14,8 @@ The app has two windows:
 - **Main window** (default 1200×760 outer: a 40 px custom title bar above 1200×720 content; minimum
   1000×640): frameless with its own DWM-rounded studio title bar (acoustic mark, Berlivo wordmark,
   drag region, minimize / maximize / close) and a left navigation rail plus ten views.
-- **Floating HUD** (480×146 surface: 400.1×72 symmetric clean Berlivo bar + one soft whole-shape
-  shadow; or a 352×108 compact classic bar): the record head that floats over the desktop while
+- **Floating HUD** (480×150 surface: 400.1×72 symmetric clean Berlivo bar + one soft whole-shape
+  shadow; or a 352×112 compact classic bar): the record head that floats over the desktop while
   dictating. It is a per-pixel-transparent layered window rendered synchronously in the same frame
   (no readback lag) that shows the aluminum slab, two mirrored brass audio jacks and centered OLED
   display (waveform, record dot, Space Mono timer) with its feathered shadow over whatever is

@@ -201,11 +201,11 @@ mod tests {
 
     #[test]
     fn hud_bar_and_hud_surface_contain_the_single_soft_shadow() {
-        // Default: 400.07 x 72 body at (40, 28) inside a 480 x 146 surface.
+        // Default: 400.07 x 72 body at (40, 32) inside a 480 x 150 surface.
         let size = bar::hud_body_size(72.0);
         assert!((size.x - 400.07).abs() < 0.5);
         assert!((size.y - 72.0).abs() < 0.01);
-        let (left, top, surface_w, surface_h) = (40.0_f32, 28.0_f32, 480.0_f32, 146.0_f32);
+        let (left, top, surface_w, surface_h) = (40.0_f32, 32.0_f32, 480.0_f32, 150.0_f32);
         let (sl, st, sr, sb) = bar::shadow_extents(size.y);
         assert!(left > sl + 1.0, "left {left} vs shadow {sl}");
         assert!(surface_w - left - size.x > sr + 1.0, "right");
@@ -216,7 +216,7 @@ mod tests {
         // Classic compact variant keeps the same aspect and containment rules.
         let classic = bar::hud_body_size(52.0);
         assert!((classic.x / classic.y - bar::BAR_ASPECT).abs() < 1e-4);
-        let (cl, ct, cw, ch) = (32.0_f32, 20.0_f32, 352.0_f32, 108.0_f32);
+        let (cl, ct, cw, ch) = (32.0_f32, 24.0_f32, 352.0_f32, 112.0_f32);
         let (csl, cst, csr, csb) = bar::shadow_extents(classic.y);
         assert!(cl > csl + 1.0);
         assert!(cw - cl - classic.x > csr + 1.0);

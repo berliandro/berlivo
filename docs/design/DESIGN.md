@@ -191,13 +191,14 @@ feathered `#050607` cast shadow, floating over any app.
 
 **Symmetric, wordmark-free bar.** The bar (both the floating HUD and the in-app hero bar) drops
 the logotype bay: slab = left jack cap + centered OLED + right jack cap, mirrored exactly
-(`BAR_BODY_W = 2341.5` reference units, aspect 5.556:1). Default HUD surface **480×146** logical
-points with body **400.1×72** at `(40, 28)`; classic compact surface **352×108** with body
-**288.9×52** at `(32, 20)`. One shadow is painted for the whole slab as a single rounded-box SDF
-field: blur `130s`, offset `(-8s, +20s)` (soft, slightly lower-left), peak alpha `0.62 × strength`
-with a smoothstep falloff. Strength: HUD 0.50, in-app hero bar 0.44. Margins contain the full
-shadow extents, so the feather fades to alpha 0 on all four bitmap edges (verified via
-`BERLIVO_HUD_DUMP=1`). The colour strip is not drawn on any bar.
+(`BAR_BODY_W = 2341.5` reference units, aspect 5.556:1). Default HUD surface **480×150** logical
+points with body **400.1×72** at `(40, 32)`; classic compact surface **352×112** with body
+**288.9×52** at `(32, 24)`. One shadow is painted for the whole slab as a single rounded-box SDF
+field: a wide Gaussian-like bell falloff (blur `170s`, offset `(-6s, +16s)`, normalised to 0 at
+the feather limit), peak alpha `0.44 × strength` (softer: effective peak ≈0.20 hero / 0.24 HUD).
+Strength: HUD 0.54, in-app hero bar 0.46. Margins contain the full shadow extents, so the feather
+fades to alpha 0 on all four bitmap edges (verified via `BERLIVO_HUD_DUMP=1`: 720×225 px, edge
+alpha 0, non-zero bbox `(16,9)-(702,203)`). The colour strip is not drawn on any bar.
 
 **Same-frame compositing — no readback latency.**
 
@@ -353,7 +354,7 @@ licence files.
       everywhere; waveform + centre line use the full glass width.
 - [x] Floating HUD is symmetric (400.1×72 default / 288.9×52 classic body); one soft whole-shape
       shadow (single rounded-box SDF, no corner cavity/band seams) with alpha 0 on all four
-      bitmap borders (verified via `BERLIVO_HUD_DUMP`: 720×219, edges 0, bbox 25..691 × 14..188).
+      bitmap borders (verified via `BERLIVO_HUD_DUMP`: 720×225, edges 0, bbox 16..702 × 9..203).
 - [x] INPUT SENSITIVITY uses the adjustable vertical fader (height 168, track 34, thumb 54,
       0–100% step 1%, 5 major ticks × 4 minor, numeric labels); OUTPUT Clean/RAW toggles when
       either half is clicked; About update check falls back to the Atom release feed when the

@@ -38,11 +38,11 @@ pub fn hud_body_size(height: f32) -> Vec2 {
 // The shadow is one rounded-box distance field, offset slightly down-left to
 // follow the upper-right key light. It feathers across `SHADOW_BLUR` and
 // reaches zero before the body's shadow margins.
-const SHADOW_BLUR: f32 = 130.0;
-const SHADOW_DX: f32 = -8.0;
-const SHADOW_DY: f32 = 20.0;
+const SHADOW_BLUR: f32 = 170.0;
+const SHADOW_DX: f32 = -6.0;
+const SHADOW_DY: f32 = 16.0;
 /// Peak alpha at the silhouette edge (scaled by the caller's strength).
-const SHADOW_PEAK: f32 = 0.62;
+const SHADOW_PEAK: f32 = 0.44;
 
 /// Extra shadow reach (logical px) a caller must reserve around the bar body:
 /// `(left, top, right, bottom)`.
@@ -85,9 +85,10 @@ fn paint_shadow(painter: &Painter, body: Rect, s: f32, strength: f32) {
         let y = field.top() + field.height() * v;
         let d = rounded_box_sdf(x, y, center.x, center.y, half_w, half_h, radius);
         let t = (d / blur).clamp(0.0, 1.0);
-        // Smoothstep fade: 1 at the silhouette edge, 0 at the feather limit.
-        let f = 1.0 - t;
-        let falloff = f * f * (3.0 - 2.0 * f);
+        // Gaussian-like bell falloff, normalised to exactly 0 at the feather
+        // limit: a wide, soft penumbra instead of a dense dark core.
+        let k = 3.2_f32;
+        let falloff = ((-k * t * t).exp() - (-k).exp()) / (1.0 - (-k).exp());
         with_alpha(SHADOW_INK, SHADOW_PEAK * strength * falloff)
     });
     painter.add(Shape::mesh(mesh));
@@ -99,13 +100,13 @@ fn paint_shadow(painter: &Painter, body: Rect, s: f32, strength: f32) {
 pub fn paint(ctx: &Context, painter: &Painter, body: Rect, content: &oled::BarContent) {
     // Slightly lighter than the floating HUD so the in-page float reads softly
     // over the light studio panels instead of smearing over its neighbours.
-    paint_inner(ctx, painter, body, content, true, 0.44);
+    paint_inner(ctx, painter, body, content, true, 0.46);
 }
 
 /// Paint the symmetric floating HUD bar: same slab, two brass jacks and
 /// centered OLED, with one soft cast shadow tuned for desktop compositing.
 pub fn paint_hud(ctx: &Context, painter: &Painter, body: Rect, content: &oled::BarContent) {
-    paint_inner(ctx, painter, body, content, true, 0.50);
+    paint_inner(ctx, painter, body, content, true, 0.54);
 }
 
 /// Paint the bar body only (no surrounding cast shadow): used when a window

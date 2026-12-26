@@ -7,7 +7,21 @@ models/OpenCode.
 Full feature enumeration studied from Hex 3.9.0: `docs/hex-feature-inventory.md`.
 Provider/API verification: `docs/providers.md`. Last updated: 2026-12-23.
 
-## 0. Verified evidence snapshot (v0.5.0)
+## 0. Verified evidence snapshot (v0.5.1)
+
+- [x] v0.5.1 published: <https://github.com/berliandro/berlivo/releases/tag/v0.5.1>
+      with `berlivo-app.exe` (9,304,064 B), `berlivo.exe` (3,709,440 B),
+      `berlivo-setup.exe` (13,615,104 B), `Berlivo-0.5.1-windows-x64.zip` (12,612,338 B)
+      and `SHA256SUMS.txt`; git tag `v0.5.1`.
+- [x] Bar/HUD shadow softened: single rounded-box SDF with Gaussian-like bell falloff, blur
+      `170s`, offset `(-6s, +16s)`, peak `0.44 × strength` (hero 0.46, HUD 0.54 — effective
+      peak ≈0.20 / 0.24, previously 0.27 / 0.31 with a 130s smoothstep core). HUD surfaces are
+      now 480×150 default (body at `(40, 32)`) and 352×112 classic (body at `(32, 24)`);
+      `BERLIVO_HUD_DUMP=1`: 720×225 px, edge max alpha `[0,0,0,0]`, bbox `(16,9)-(702,203)`.
+      `cargo fmt --all -- --check`, `cargo test --workspace`, clippy `-D warnings` pass;
+      visual screenshots recaptured.
+
+## 0.049 Historical evidence snapshot (v0.5.0)
 
 - [x] v0.5.0 published: <https://github.com/berliandro/berlivo/releases/tag/v0.5.0>
       with `berlivo-app.exe` (9,304,064 B), `berlivo.exe` (3,709,440 B),

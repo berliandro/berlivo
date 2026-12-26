@@ -35,20 +35,20 @@ use crate::platform;
 
 // ---------------------------------------------------------------------------
 // Frozen geometry (logical points): symmetric bar body + margins for the
-// single soft cast shadow. Default: body 400.1 x 72 at (40, 28) inside a
-// 480 x 146 surface; classic: body 289 x 52 at (32, 20) inside a 352 x 108
-// surface. Margins contain the full shadow extents (blur 130s with a slight
-// lower-left offset: ~24s left, 19s top, 21s right, 26s bottom) so the feather
-// always fades to zero inside the bitmap.
+// single soft cast shadow. Default: body 400.1 x 72 at (40, 32) inside a
+// 480 x 150 surface; classic: body 289 x 52 at (32, 24) inside a 352 x 112
+// surface. Margins contain the full softer shadow extents (blur 170s with a
+// slight lower-left offset: ~30s left/right, 26s top, 32s bottom) so the
+// feather always fades to zero inside the bitmap.
 
 /// Default HUD surface width (bar body + shadow margins).
 pub const HUD_W: f32 = 480.0;
 /// Default HUD surface height.
-pub const HUD_H: f32 = 146.0;
+pub const HUD_H: f32 = 150.0;
 /// Classic compact surface width.
 pub const CLASSIC_W: f32 = 352.0;
 /// Classic compact surface height.
-pub const CLASSIC_H: f32 = 108.0;
+pub const CLASSIC_H: f32 = 112.0;
 
 /// Default HUD body height (shorter than the reference 84 px hero bar).
 const HUD_BODY_H: f32 = 72.0;
@@ -57,11 +57,11 @@ const CLASSIC_BODY_H: f32 = 52.0;
 /// Left margin (shadow room) of the default surface.
 const HUD_BODY_X: f32 = 40.0;
 /// Top margin of the default surface.
-const HUD_BODY_Y: f32 = 28.0;
+const HUD_BODY_Y: f32 = 32.0;
 /// Left margin of the classic surface.
 const CLASSIC_BODY_X: f32 = 32.0;
 /// Top margin of the classic surface.
-const CLASSIC_BODY_Y: f32 = 20.0;
+const CLASSIC_BODY_Y: f32 = 24.0;
 
 /// Recording pulse period in seconds.
 const PULSE_PERIOD: f32 = 1.6;
