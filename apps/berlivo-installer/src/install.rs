@@ -65,7 +65,22 @@ pub fn install_with_payloads(options: &InstallOptions, payloads: Payloads<'_>) -
         }
     }
 
+    // Sweep leftovers from earlier installs/updates: `*.old`, `*.new` and
+    // `*.old.exe` backups (for example a self-update helper that was still
+    // running when it renamed berlivo.exe aside). Best effort, never fatal.
+    let mut warnings = Vec::new();
+    let stale_failures = files::cleanup_stale_artifacts(dir, 5, files::REPLACE_DELAY);
+    if !stale_failures.is_empty() {
+        warnings.push(format!(
+            "could not delete stale backups: {}",
+            stale_failures.join(", ")
+        ));
+    }
+
     if options.dry_run {
+        for warning in warnings {
+            reporter.warn(warning);
+        }
         reporter.info("Dry run: skipped PATH, registry, shortcuts and launch");
         return Ok(());
     }
@@ -80,8 +95,6 @@ pub fn install_with_payloads(options: &InstallOptions, payloads: Payloads<'_>) -
     let size_kb = registry::estimate_size_kb(installed_sizes(dir));
     registry::write_uninstall_entry(&registry::UninstallEntry::new(dir, VERSION, Some(size_kb)))
         .context("writing the uninstall registry entry")?;
-
-    let mut warnings = Vec::new();
     match shortcut::start_menu_shortcut() {
         Some(lnk) => {
             if let Err(error) = shortcut::create_shortcut(&lnk, &dir.join(APP_EXE)) {
@@ -176,6 +189,33 @@ mod tests {
             .to_string()
             .contains("release binaries were not embedded"));
         assert!(!dir.exists());
+    }
+
+    #[test]
+    fn dry_run_install_cleans_stale_backup_artifacts() {
+        let temp = TempDir::new("install-stale");
+        let dir = temp.path().join("Berlivo");
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(dir.join("berlivo-app.old.exe"), b"old").expect("old app");
+        std::fs::write(dir.join("berlivo.old.exe"), b"old").expect("old cli");
+        std::fs::write(dir.join("berlivo.new"), b"tmp").expect("new cli");
+        std::fs::write(dir.join("notes.txt"), b"keep").expect("keep");
+        install_with_payloads(
+            &options(dir.clone()),
+            Payloads {
+                app: b"app-binary",
+                cli: b"cli-binary",
+            },
+        )
+        .expect("install");
+        assert!(!dir.join("berlivo-app.old.exe").exists());
+        assert!(!dir.join("berlivo.old.exe").exists());
+        assert!(!dir.join("berlivo.new").exists());
+        assert!(dir.join("notes.txt").exists());
+        assert_eq!(
+            std::fs::read(dir.join(APP_EXE)).expect("app"),
+            b"app-binary"
+        );
     }
 
     #[test]

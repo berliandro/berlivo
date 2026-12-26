@@ -5,7 +5,7 @@ Legend: `[x]` done and exercised · `[~]` partial or cloud-adapted (see note) ·
 models/OpenCode.
 
 Full feature enumeration studied from Hex 3.9.0: `docs/hex-feature-inventory.md`.
-Provider/API verification: `docs/providers.md`. Last updated: 2026-12-23.
+Provider/API verification: `docs/providers.md`. Last updated: 2026-12-26.
 
 ## 0. Verified evidence snapshot (v0.5.1)
 
@@ -20,6 +20,67 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-23.
       `BERLIVO_HUD_DUMP=1`: 720×225 px, edge max alpha `[0,0,0,0]`, bbox `(16,9)-(702,203)`.
       `cargo fmt --all -- --check`, `cargo test --workspace`, clippy `-D warnings` pass;
       visual screenshots recaptured.
+
+## Post-0.5.1 professional-readiness evidence (main, unreleased)
+
+- [x] **Release automation.** `scripts/release.ps1` runs cargo through `cmd /c`,
+      builds app + CLI, optionally signs them before building the installer
+      (so the embedded payloads are signed), builds setup, optionally signs it,
+      packages `dist\` and calls `scripts/verify-release.ps1`. Full Windows
+      PowerShell 5.1 run exit 0: workspace tests, 5 assets, PE subsystem
+      app/setup = 2 (GUI) and CLI = 3 (console), app + setup icon group (7
+      images) + RT_VERSION, version metadata `0.5.1`, `SHA256SUMS.txt` and zip
+      entries/digests match. `scripts/check.ps1` also uses `cmd /c` now.
+- [x] **Code-signing readiness.** `scripts/release.ps1` accepts
+      `BERLIVO_SIGN_THUMBPRINT` or `BERLIVO_SIGN_CERT` (+ password), locates
+      `signtool.exe` (env → PATH → Windows Kits), signs with
+      `/fd SHA256 /tr <timestamp> /td SHA256`, and requires
+      `Get-AuthenticodeSignature` status `Valid` plus an RFC 3161 timestamp.
+      Exercised with a temporary self-signed code-signing cert in
+      `Cert:\CurrentUser\My` (removed afterwards): signtool from Windows Kits
+      `10.0.26100.0 x64` signed `berlivo-app.exe` with a DigiCert timestamp;
+      `Get-AuthenticodeSignature` reported `UnknownError` (untrusted root) and
+      the gate aborted the release. No certificate exists in the repository or
+      store, so published builds stay unsigned and SmartScreen may warn
+      (`docs/release-checklist.md`). **Unverified:** `Valid` with a real
+      CA-issued certificate.
+- [x] **Stale backup cleanup.** Installer removes `berlivo-{app,setup}.{old,new}`,
+      `berlivo.{old,new}` and `*.old.exe` leftovers on install and uninstall
+      (unit tests in `files.rs`, `install.rs`, `uninstall.rs`); updater retries
+      backup deletion, `apply_staged_to_paths` sweeps leftovers next to app/CLI,
+      and the CLI helper schedules delayed deletion of its own renamed
+      `berlivo.old.exe` through a hidden `cmd` (tests
+      `apply_cleans_leftover_swap_backups`,
+      `schedules_delayed_deletion_of_leftover_after_exit`). QA found a real bug
+      in the installer's self-delete: default Rust argument escaping turned the
+      embedded quotes into `\"`, so `cmd.exe /C` silently did nothing and
+      `berlivo-setup.exe` stayed behind after uninstall. Fixed by passing the
+      command line verbatim (`raw_arg`); covered by
+      `scheduled_self_delete_removes_the_setup_and_empty_directory`.
+- [x] **Install/upgrade/uninstall QA on this Windows 11 user account** (not a
+      fresh VM or brand-new Windows profile): upgraded the installed copy
+      0.5.0 → 0.4.0 (`berlivo --version` 0.4.0, registry 0.4.0) → 0.5.0
+      (`berlivo --version` 0.5.0, version metadata 0.5.0, shortcut
+      `berlivo-app.exe,0`) → new 0.5.1 (`berlivo --version` and
+      `berlivo-setup --version` 0.5.1, registry DisplayVersion 0.5.1;
+      pre-existing `berlivo-app.old.exe` + `berlivo.old.exe` were removed and
+      the install directory contained exactly the three executables).
+      Uninstall without purge removed the Start Menu shortcut, uninstall
+      registry key, PATH entry and files, and kept `BERLIVO_HOME` data.
+      Fresh install wrote three files, shortcut target + icon
+      `…\berlivo-app.exe,0`, registry entry and PATH entry. Launching the
+      installed GUI app with an empty `BERLIVO_HOME` opened `(540,330)
+      1800×1140`, exstyle `0x40110`, zero console windows, and showed the
+      first-run onboarding ("Welcome to Berlivo — Step 1 of 4", v0.5.1).
+      `--uninstall --silent --purge` with a scratch `BERLIVO_HOME` removed the
+      install directory (including self-delete of `berlivo-setup.exe`), the
+      scratch `data` and `local` directories, and left another scratch home and
+      the real `%APPDATA%\Berlivo` / `%LOCALAPPDATA%\Berlivo` untouched. A final
+      fresh reinstall left 0.5.1 installed. Screenshot evidence:
+      `%TEMP%\berlivo-qa\onboarding-fresh-install.png` (temp only).
+- [ ] Still unverified: genuine clean VM / new Windows user profile (first-ever
+      HKCU/PATH state), and updating from installed 0.5.1 to a later
+      published release.
 
 ## 0.049 Historical evidence snapshot (v0.5.0)
 

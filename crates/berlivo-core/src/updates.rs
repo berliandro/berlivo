@@ -699,7 +699,7 @@ pub fn swap_executable(staged_exe: &Path, target: &Path) -> Result<()> {
     }
     let backup = target.with_extension("old.exe");
     if backup.exists() {
-        let _ = std::fs::remove_file(&backup);
+        remove_file_retrying(&backup, 10);
     }
     let had_target = target.exists();
     if had_target {
@@ -733,9 +733,81 @@ pub fn swap_executable(staged_exe: &Path, target: &Path) -> Result<()> {
         return Err(error).with_context(|| format!("copying {} into place", staged_exe.display()));
     }
     if had_target {
-        let _ = std::fs::remove_file(&backup);
+        // A still-running helper image (`berlivo.exe` updating itself) cannot
+        // be deleted yet; cleanup_stale_swap_backups / the installer sweep it
+        // later, and the CLI helper schedules a delayed delete after exit.
+        remove_file_retrying(&backup, 20);
     }
     Ok(())
+}
+
+/// Delete a file, retrying briefly while antivirus or a just-exited process
+/// still holds it. Never fails; callers check whether the file remains.
+fn remove_file_retrying(path: &Path, attempts: u32) {
+    for _ in 0..attempts.max(1) {
+        match std::fs::remove_file(path) {
+            Ok(()) => return,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+            Err(_) => std::thread::sleep(Duration::from_millis(50)),
+        }
+    }
+}
+
+/// Backup/temporary names that an interrupted or self-updating swap can leave
+/// next to the installed executables.
+pub const STALE_SWAP_BACKUP_NAMES: [&str; 6] = [
+    "berlivo-app.old.exe",
+    "berlivo.old.exe",
+    "berlivo-setup.old.exe",
+    "berlivo-app.old",
+    "berlivo.old",
+    "berlivo-setup.old",
+];
+
+/// Remove leftover swap backups in `dir` and return the ones that are still
+/// locked (typically `berlivo.old.exe` while the update helper is running).
+pub fn cleanup_stale_swap_backups(dir: &Path) -> Vec<PathBuf> {
+    let mut remaining = Vec::new();
+    for name in STALE_SWAP_BACKUP_NAMES {
+        let path = dir.join(name);
+        if !path.exists() {
+            continue;
+        }
+        remove_file_retrying(&path, 4);
+        if path.exists() {
+            remaining.push(path);
+        }
+    }
+    remaining
+}
+
+/// Ask a hidden `cmd` to delete `paths` a couple of seconds after this process
+/// exits. Used for the update helper's own renamed image (`berlivo.old.exe`),
+/// which Windows will not let a running process unlink.
+pub fn schedule_delete_after_exit(paths: &[PathBuf]) {
+    #[cfg(windows)]
+    {
+        if paths.is_empty() {
+            return;
+        }
+        use std::os::windows::process::CommandExt;
+        let quoted: Vec<String> = paths
+            .iter()
+            .map(|path| format!("\"{}\"", path.display()))
+            .collect();
+        let command_line = format!(
+            "ping 127.0.0.1 -n 3 >NUL & del /f /q {} 2>NUL",
+            quoted.join(" ")
+        );
+        let mut command = std::process::Command::new("cmd.exe");
+        command.arg("/C").raw_arg(&command_line);
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        let _ = command.spawn();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = paths;
+    }
 }
 
 /// Apply a staged update to the given install files. The helper calls this
@@ -750,6 +822,18 @@ pub fn apply_staged_to_paths(
         if staged_cli.exists() {
             swap_executable(staged_cli, cli_target)?;
         }
+    }
+    let mut dirs: Vec<&Path> = Vec::new();
+    if let Some(parent) = app_target.parent() {
+        dirs.push(parent);
+    }
+    if let Some(parent) = cli_target.and_then(Path::parent) {
+        if !dirs.contains(&parent) {
+            dirs.push(parent);
+        }
+    }
+    for dir in dirs {
+        let _ = cleanup_stale_swap_backups(dir);
     }
     Ok(())
 }
@@ -945,6 +1029,59 @@ mod tests {
         apply_staged_to_paths(&staged, &app_target, Some(&cli_target)).expect("apply");
         assert_eq!(std::fs::read(&app_target).expect("read"), b"app2");
         assert_eq!(std::fs::read(&cli_target).expect("read"), b"cli2");
+    }
+
+    #[test]
+    fn apply_cleans_leftover_swap_backups() {
+        let dir = tempfile::tempdir().expect("dir");
+        let staged_dir = dir.path().join("v0.2.0");
+        let install = dir.path().join("install");
+        std::fs::create_dir_all(&staged_dir).expect("dirs");
+        std::fs::create_dir_all(&install).expect("dirs");
+        let app_staged = staged_dir.join("berlivo-app.exe");
+        let cli_staged = staged_dir.join("berlivo.exe");
+        std::fs::write(&app_staged, b"app2").expect("write");
+        std::fs::write(&cli_staged, b"cli2").expect("write");
+        let app_target = install.join("berlivo-app.exe");
+        let cli_target = install.join("berlivo.exe");
+        std::fs::write(&app_target, b"app1").expect("write");
+        std::fs::write(&cli_target, b"cli1").expect("write");
+        for stale in STALE_SWAP_BACKUP_NAMES {
+            std::fs::write(install.join(stale), b"leftover").expect("write stale");
+        }
+        let staged = StagedUpdate {
+            version: "0.2.0".into(),
+            dir: staged_dir,
+            app_exe: app_staged,
+            cli_exe: Some(cli_staged),
+            notes: String::new(),
+        };
+        apply_staged_to_paths(&staged, &app_target, Some(&cli_target)).expect("apply");
+        for stale in STALE_SWAP_BACKUP_NAMES {
+            assert!(
+                !install.join(stale).exists(),
+                "{stale} should have been cleaned"
+            );
+        }
+        assert_eq!(std::fs::read(&app_target).expect("read"), b"app2");
+        assert_eq!(std::fs::read(&cli_target).expect("read"), b"cli2");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn schedules_delayed_deletion_of_leftover_after_exit() {
+        let dir = tempfile::tempdir().expect("dir");
+        let leftover = dir.path().join("berlivo.old.exe");
+        std::fs::write(&leftover, b"old").expect("write");
+        schedule_delete_after_exit(std::slice::from_ref(&leftover));
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while leftover.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(
+            !leftover.exists(),
+            "delayed delete should remove the backup"
+        );
     }
 
     #[test]

@@ -13,6 +13,38 @@ use anyhow::{bail, Context, Result};
 pub const REPLACE_ATTEMPTS: u32 = 30;
 pub const REPLACE_DELAY: Duration = Duration::from_millis(100);
 
+/// Backup/temporary executables left in the install directory by earlier
+/// installer runs (`*.old`, `*.new`) or updater swaps (`*.old.exe`). A running
+/// `berlivo.exe __apply-update` helper can keep `berlivo.old.exe` locked until
+/// it exits, so every install and uninstall sweeps them again.
+pub const STALE_ARTIFACT_NAMES: [&str; 9] = [
+    "berlivo-app.old",
+    "berlivo-app.old.exe",
+    "berlivo-app.new",
+    "berlivo.old",
+    "berlivo.old.exe",
+    "berlivo.new",
+    "berlivo-setup.old",
+    "berlivo-setup.old.exe",
+    "berlivo-setup.new",
+];
+
+/// Best-effort removal of stale backup/temp executables in `dir`. Returns the
+/// names that could not be deleted (locked or permission denied).
+pub fn cleanup_stale_artifacts(dir: &Path, attempts: u32, delay: Duration) -> Vec<String> {
+    let mut failed = Vec::new();
+    for name in STALE_ARTIFACT_NAMES {
+        let path = dir.join(name);
+        if !path.exists() {
+            continue;
+        }
+        if remove_with_retry(&path, attempts, delay).is_err() {
+            failed.push(name.to_owned());
+        }
+    }
+    failed
+}
+
 /// Write `bytes` to `target`, replacing a locked file with retries.
 pub fn write_with_retry(target: &Path, bytes: &[u8], attempts: u32, delay: Duration) -> Result<()> {
     if bytes.is_empty() {
@@ -157,6 +189,22 @@ mod tests {
         assert!(remove_with_retry(&target, 3, FAST).expect("remove"));
         assert!(!target.exists());
         assert!(!remove_with_retry(&target, 3, FAST).expect("already gone"));
+    }
+
+    #[test]
+    fn cleanup_removes_stale_backups_and_temps_only() {
+        let temp = TempDir::new("stale");
+        for name in STALE_ARTIFACT_NAMES {
+            std::fs::write(temp.path().join(name), b"leftover").expect("write stale");
+        }
+        std::fs::write(temp.path().join("keep.txt"), b"user file").expect("write keep");
+        let failed = cleanup_stale_artifacts(temp.path(), 1, FAST);
+        assert!(failed.is_empty(), "failed: {failed:?}");
+        for name in STALE_ARTIFACT_NAMES {
+            assert!(!temp.path().join(name).exists(), "{name} should be gone");
+        }
+        assert!(temp.path().join("keep.txt").exists());
+        assert!(cleanup_stale_artifacts(temp.path(), 1, FAST).is_empty());
     }
 
     #[test]

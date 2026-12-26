@@ -38,6 +38,9 @@ pub fn uninstall(options: &UninstallOptions) -> Result<()> {
     // Delete the installed executables. Collect failures so one locked file
     // does not leave the others behind.
     let mut failures = Vec::new();
+    for name in files::cleanup_stale_artifacts(dir, 20, Duration::from_millis(100)) {
+        failures.push(format!("{name}: could not delete stale backup"));
+    }
     for name in [APP_EXE, CLI_EXE] {
         if let Err(error) =
             files::remove_with_retry(&dir.join(name), 20, Duration::from_millis(100))
@@ -128,7 +131,19 @@ fn schedule_self_delete(path: &Path) -> Result<()> {
         path.display(),
         dir.display()
     );
-    command.args(["/C", &command_line]);
+    // Pass the command line verbatim: the default Rust argument quoting escapes
+    // the embedded quotes as \" which cmd.exe does not understand, so the
+    // delayed delete silently did nothing.
+    command.arg("/C");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.raw_arg(&command_line);
+    }
+    #[cfg(not(windows))]
+    {
+        command.arg(&command_line);
+    }
     crate::platform::hide_console(&mut command);
     command
         .spawn()
@@ -160,6 +175,31 @@ mod tests {
     }
 
     #[test]
+    fn dry_run_uninstall_removes_stale_backups_too() {
+        let temp = TempDir::new("uninstall-stale");
+        let dir = temp.path().join("Berlivo");
+        std::fs::create_dir_all(&dir).expect("dir");
+        for name in [
+            APP_EXE,
+            CLI_EXE,
+            SETUP_EXE,
+            "berlivo-app.old.exe",
+            "berlivo.old.exe",
+            "berlivo-app.old",
+        ] {
+            std::fs::write(dir.join(name), b"binary").expect("write");
+        }
+        uninstall(&UninstallOptions {
+            dir: dir.clone(),
+            purge: false,
+            dry_run: true,
+            quiet: true,
+        })
+        .expect("uninstall");
+        assert!(!dir.exists());
+    }
+
+    #[test]
     fn uninstall_tolerates_a_partly_removed_install() {
         let temp = TempDir::new("partial");
         let dir = temp.path().join("Berlivo");
@@ -173,6 +213,23 @@ mod tests {
         })
         .expect("uninstall");
         assert!(!dir.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn scheduled_self_delete_removes_the_setup_and_empty_directory() {
+        let temp = TempDir::new("selfdelete");
+        let dir = temp.path().join("Berlivo");
+        std::fs::create_dir_all(&dir).expect("dir");
+        let setup = dir.join(SETUP_EXE);
+        std::fs::write(&setup, b"running-installer-image").expect("write");
+        schedule_self_delete(&setup).expect("schedule");
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while (setup.exists() || dir.exists()) && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(!setup.exists(), "setup should delete itself after exit");
+        assert!(!dir.exists(), "empty install directory should be removed");
     }
 
     #[test]

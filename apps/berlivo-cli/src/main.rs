@@ -2267,6 +2267,20 @@ fn cmd_apply_update(args: ApplyUpdateArgs) -> Result<i32> {
     if let Some(parent) = args.staged.parent() {
         updates::cleanup_old_update_dirs(parent, args.staged.file_name().and_then(|n| n.to_str()));
     }
+    // The helper renamed the running berlivo.exe aside before copying the new
+    // CLI; Windows cannot delete that image while this process runs. Ask a
+    // hidden cmd to remove what is still locked once the helper has exited.
+    if let Some(parent) = args
+        .cli
+        .as_deref()
+        .and_then(std::path::Path::parent)
+        .or_else(|| args.app.parent())
+    {
+        let leftovers = updates::cleanup_stale_swap_backups(parent);
+        if !leftovers.is_empty() {
+            updates::schedule_delete_after_exit(&leftovers);
+        }
+    }
     Ok(0)
 }
 
