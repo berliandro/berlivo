@@ -206,10 +206,15 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-26.
       covered in `docs/security.md` and by tests. `THIRD_PARTY_NOTICES.md`,
       `docs/architecture.md`, `docs/design/DESIGN.md`, `docs/design/PRODUCT.md`,
       `README.md` and new `CHANGELOG.md` / `docs/security.md` updated.
-      **Not done:** full CycloneDX SBOM, `cargo deny`, refreshed screenshots
-      (some may still show older version text), and cleanup of the unrelated
-      working-tree leftovers (`docs/design/wood-bg.svg` modification,
+      **Not done:** full CycloneDX SBOM, `cargo deny`, and cleanup of the
+      unrelated working-tree leftovers (`docs/design/wood-bg.svg` modification,
       `docs/prompt/`, `research/`) which were left untouched.
+- [x] **Screenshots refreshed.** `refresh_shots.ps1` + `shots_to_docs.py`
+      recaptured all 12 panes (dictate, history, vocabulary, modes, meetings,
+      capture, models, labs, settings, about, palette, onboarding) from the
+      current debug build at 1800×1140 physical, resized to 1200×760 in
+      `docs/screenshots/`; dictate/about visually spot-checked (v0.5.1, flat
+      hardware UI unchanged). HUD images were already from 0.5.1.
 - [x] **Automated verification.** `scripts/verify-release.ps1` is the
       reproducible gate for PE subsystem/icon/version, SHA256SUMS and zip
       integrity; the tray, window-state, accessibility, performance and CLI
@@ -222,8 +227,7 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-26.
 - [ ] Still unverified: genuine clean VM / new Windows user profile (first-ever
       HKCU/PATH state), updating from installed 0.5.1 to a later published
       release, Authenticode `Valid` with a real CA certificate, manual
-      Narrator/Accessibility Insights and contrast passes, refreshed
-      screenshots.
+      Narrator/Accessibility Insights and contrast passes.
 
 ## 0.049 Historical evidence snapshot (v0.5.0)
 
