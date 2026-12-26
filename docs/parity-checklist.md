@@ -163,9 +163,67 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-26.
       tokens/keys) and app test `crash_minidump_writes_a_valid_mdmp` (MDMP
       signature, >1 KiB). **Unverified:** clicking the two About buttons via
       UI automation (unit-tested builder only).
+- [x] **Accessibility (AccessKit/UIA).** eframe's `accesskit` feature is now
+      enabled (adds transitive accesskit/accesskit_winit crates, recorded in
+      `THIRD_PARTY_NOTICES.md`). Custom hardware buttons and icon buttons report
+      `Button` names from their text/tooltip; toggles report `CheckBox` with the
+      setting/row title; the INPUT SENSITIVITY fader reports `Slider` named
+      "Input sensitivity" with a 0–100 numeric value; the TONE VOLUME rotary
+      trim reports `Slider` "Tone volume"; segmented controls report
+      `Button` `"Clean / RAW — selected Clean"` (arrow/Home/End navigation added
+      for focused segmented controls); title-bar controls report `Minimize
+      window`, `Maximize window`/`Restore window`, `Close window`. Verified
+      against the release build with UI Automation (`a11y-qa.ps1` in the QA
+      temp folder): all names/roles above present; UIA Invoke on `Start
+      dictation` started recording (`GET /status` = `recording`) and cancel
+      returned `idle`; settings pane showed 15 named CheckBoxes + 1 generic
+      `Toggle`; UIA Toggle on `Sound effects` flipped On → Off and
+      `settings.json` `audio.sound_effects` matched. **Unverified / gaps:** no
+      manual Narrator or Accessibility Insights walkthrough, some inline
+      toggles on secondary panes still expose the generic name `Toggle`, and
+      colour contrast was not measured.
+- [x] **Tray-idle performance.** While parked in the tray and idle, the main
+      UI is not painted and the repaint timer is 2 s (only for call detection;
+      no timer at all when Meetings is disabled); `UiSender` still wakes egui
+      immediately and active recording/transcription keeps the 33 ms cadence.
+      Measured 20 s parked-idle window at 150% DPI (`perf-qa.ps1`, release
+      builds, scratch homes): v0.5.1 baseline 765.6 ms CPU = 3.83% of one core,
+      working set 163 MB, private ~101 MB, wake-to-recording 20.8 ms; new build
+      312.5–359.4 ms CPU = 1.56–1.80% of one core, working set ~149 MB, private
+      ~95–96 MB, wake-to-recording 5.4–6.6 ms with engine state `recording`.
+      Parked window stayed at `(-32000,-32000)` with `exstyle 0x190`.
+- [x] **Dependency/security audit and notices.** `cargo audit` 0.23.0 scanned
+      564 lockfile packages: raw 2 vulnerabilities (quick-xml 0.30
+      RUSTSEC-2026-0194/0195) and 11 warnings. Both vulnerabilities and
+      glib 0.18 unsoundness exist only in Linux/GTK optional chains (absent
+      from `cargo tree --target x86_64-pc-windows-msvc -i …`); `.cargo/audit.toml`
+      ignores those three with reasons, after which `cargo audit` exits 0 with
+      10 allowed unmaintained-informational warnings (chrono, paste proc-macro,
+      ttf-parser, plus Linux-only ones). `icacls` on `local-api.json` and
+      `secrets.dat`: SYSTEM, Administrators and the current user only
+      (inherited profile ACL; no Users/Everyone). Log redaction/rotation and
+      updater TLS (rustls), mandatory SHA-256 and PE subsystem validation are
+      covered in `docs/security.md` and by tests. `THIRD_PARTY_NOTICES.md`,
+      `docs/architecture.md`, `docs/design/DESIGN.md`, `docs/design/PRODUCT.md`,
+      `README.md` and new `CHANGELOG.md` / `docs/security.md` updated.
+      **Not done:** full CycloneDX SBOM, `cargo deny`, refreshed screenshots
+      (some may still show older version text), and cleanup of the unrelated
+      working-tree leftovers (`docs/design/wood-bg.svg` modification,
+      `docs/prompt/`, `research/`) which were left untouched.
+- [x] **Automated verification.** `scripts/verify-release.ps1` is the
+      reproducible gate for PE subsystem/icon/version, SHA256SUMS and zip
+      integrity; the tray, window-state, accessibility, performance and CLI
+      cache checks are scripted in the QA temp folder (`tray-qa.ps1`,
+      `winstate-qa.ps1`, `a11y-qa.ps1`, `perf-qa.ps1`) against release builds
+      with scratch `BERLIVO_HOME`s; installer shortcut target + icon path were
+      checked after every install/upgrade. The live updater test
+      (`cargo test -p berlivo-core --test live_updates -- --ignored`) stays
+      documented in `docs/release-checklist.md` for the next published release.
 - [ ] Still unverified: genuine clean VM / new Windows user profile (first-ever
-      HKCU/PATH state), and updating from installed 0.5.1 to a later
-      published release.
+      HKCU/PATH state), updating from installed 0.5.1 to a later published
+      release, Authenticode `Valid` with a real CA certificate, manual
+      Narrator/Accessibility Insights and contrast passes, refreshed
+      screenshots.
 
 ## 0.049 Historical evidence snapshot (v0.5.0)
 

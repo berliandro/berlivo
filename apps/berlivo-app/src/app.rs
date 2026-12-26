@@ -1293,7 +1293,8 @@ impl BerlivoApp {
     }
 
     fn tick_call_detection(&mut self) {
-        if self.last_call_poll.elapsed() < Duration::from_secs(2) {
+        if !self.settings.meetings.enabled || self.last_call_poll.elapsed() < Duration::from_secs(2)
+        {
             return;
         }
         self.last_call_poll = Instant::now();
@@ -4000,20 +4001,28 @@ impl BerlivoApp {
                 self.ui.toast = None;
             }
         }
-        let repaint = if self.state != EngineState::Idle
+        let busy = self.state != EngineState::Idle
             || self.meeting_recorder.is_some()
             || self.meeting_system.is_some()
             || self.meeting_transcribing.is_some()
             || self.ui.update.checking
             || self.ui.update.downloading
             || self.ui.providers.refreshing
-            || self.ui.history_retranscribing
-        {
-            Duration::from_millis(33)
+            || self.ui.history_retranscribing;
+        if busy {
+            // Active recording/transcribing/background work keeps the 33 ms cadence.
+            ctx.request_repaint_after(Duration::from_millis(33));
+        } else if self.window_parked {
+            // Parked in the tray while idle: UiSender already wakes egui
+            // immediately for tray, hotkey, local-API and HUD commands, so the
+            // timer only serves call detection (every 2 s). Without meeting
+            // detection no timer is scheduled at all.
+            if self.settings.meetings.enabled {
+                ctx.request_repaint_after(Duration::from_millis(2000));
+            }
         } else {
-            Duration::from_millis(250)
-        };
-        ctx.request_repaint_after(repaint);
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
     }
 
     /// Floating always-on-top Signal Studio HUD rendered in its own transparent
@@ -4240,7 +4249,13 @@ impl eframe::App for BerlivoApp {
         self.handle_worker_events(ctx);
         self.tick_live_text();
         self.apply_theme(ctx, false);
-        ui::render(self, ctx);
+        // While parked off-screen in the tray the main window is invisible, so
+        // skip painting the full UI (the last presented frame stays parked).
+        // Commands, timers, the tray sync and the floating HUD still run; the
+        // next frame after show_window repaints the whole UI immediately.
+        if !(self.window_hidden && self.window_parked) {
+            ui::render(self, ctx);
+        }
         self.render_hud(ctx);
         self.post_frame(ctx);
     }

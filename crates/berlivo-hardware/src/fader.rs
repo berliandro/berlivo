@@ -67,6 +67,9 @@ pub struct FaderConfig {
     pub decimals: usize,
     /// Suffix appended to labels (for example `%`).
     pub label_suffix: String,
+    /// Accessible name announced by screen readers (for example
+    /// `"Input sensitivity"`). The value is exposed as a numeric slider value.
+    pub accessible_label: String,
 }
 
 impl Default for FaderConfig {
@@ -86,6 +89,7 @@ impl Default for FaderConfig {
             show_tick_labels: true,
             decimals: 0,
             label_suffix: "%".into(),
+            accessible_label: "Fader".into(),
         }
     }
 }
@@ -488,7 +492,7 @@ pub fn vertical(ui: &mut Ui, value: &mut f32, cfg: &FaderConfig) -> Response {
     }
 
     response.widget_info(|| {
-        egui::WidgetInfo::slider(enabled, sanitized as f64, cfg.label_suffix.as_str())
+        egui::WidgetInfo::slider(enabled, sanitized as f64, cfg.accessible_label.as_str())
     });
     response
 }

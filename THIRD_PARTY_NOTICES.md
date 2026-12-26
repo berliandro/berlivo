@@ -56,4 +56,16 @@ tiny_http, tray-icon, sha2, semver and windows. Windows resources (icon and
 version metadata) are compiled at build time by **winresource** (MIT,
 <https://github.com/BenjaminRi/winresource>), with toml/toml_writer/
 serde_spanned/winnow as build-time dependencies. Their licenses are available
-in their respective packages and `cargo metadata` / `cargo deny` output.
+in their respective packages and `cargo metadata` / `cargo audit` output.
+
+Screen-reader accessibility is provided through egui's optional **AccessKit**
+integration, enabled by the `accesskit` feature of eframe 0.31.1:
+
+- **accesskit** 0.17.1 — MIT OR Apache-2.0 — <https://github.com/AccessKit/accesskit>
+- **accesskit_consumer** 0.26.0 — MIT OR Apache-2.0
+- **accesskit_windows** 0.24.1 — MIT OR Apache-2.0
+- **accesskit_winit** 0.23.1 — Apache-2.0
+- with **paste** 1.0.15 (MIT OR Apache-2.0, proc-macro, unmaintained RustSec warning) and **immutable-chunkmap** 2.1.8 (MIT OR Apache-2.0) as transitive dependencies.
+
+The full resolved inventory is `Cargo.lock` (564 packages at v0.5.1-era lock);
+`docs/security.md` records the dependency/security audit.

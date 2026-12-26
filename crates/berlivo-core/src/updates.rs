@@ -686,6 +686,39 @@ fn html_to_text(html: &str) -> String {
     lines.join("\n")
 }
 
+/// Validate that `path` is a Windows PE executable (MZ + PE signatures and a
+/// PE32/PE32+ optional header) and, when `expected_subsystem` is set, that the
+/// PE subsystem matches (2 = GUI app, 3 = console CLI). Refuses to stage or swap
+/// a release asset that is not the expected kind of binary.
+pub fn validate_pe(path: &Path, expected_subsystem: Option<u16>) -> Result<()> {
+    let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    if bytes.len() < 0x100 || &bytes[0..2] != b"MZ" {
+        bail!(
+            "{} is not a Windows executable (missing MZ header)",
+            path.display()
+        );
+    }
+    let pe = u32::from_le_bytes([bytes[0x3C], bytes[0x3D], bytes[0x3E], bytes[0x3F]]) as usize;
+    let opt = pe.saturating_add(24);
+    if pe < 0x40 || opt + 70 > bytes.len() || &bytes[pe..pe + 4] != b"PE\0\0" {
+        bail!("{} has an invalid PE header", path.display());
+    }
+    let magic = u16::from_le_bytes([bytes[opt], bytes[opt + 1]]);
+    if magic != 0x10B && magic != 0x20B {
+        bail!("{} has an unsupported PE optional header", path.display());
+    }
+    let subsystem = u16::from_le_bytes([bytes[opt + 68], bytes[opt + 69]]);
+    if let Some(expected) = expected_subsystem {
+        if subsystem != expected {
+            bail!(
+                "{} has PE subsystem {subsystem}, expected {expected}",
+                path.display()
+            );
+        }
+    }
+    Ok(())
+}
+
 /// Parse a `SHA256SUMS.txt` file (`<hex>  <filename>` or `<hex> *<filename>`).
 pub fn parse_sha256sums(text: &str) -> Vec<(String, String)> {
     text.lines()
@@ -863,6 +896,10 @@ pub fn stage_update(
                 "checksum mismatch for {ASSET_APP}: expected {expected_app}, downloaded {app_hash}"
             );
         }
+        // Checksummed bytes must also be the expected kind of Windows binary:
+        // the app is a GUI-subsystem executable; the CLI is console-subsystem.
+        validate_pe(&app_path, Some(2))
+            .context("downloaded berlivo-app.exe is not a valid Windows GUI executable")?;
         let mut cli_path = None;
         if let Some(cli_asset) = find(ASSET_CLI) {
             let path = dir.join(ASSET_CLI);
@@ -882,6 +919,8 @@ pub fn stage_update(
             if !hash.eq_ignore_ascii_case(&expected) {
                 bail!("checksum mismatch for {ASSET_CLI}: expected {expected}, downloaded {hash}");
             }
+            validate_pe(&path, Some(3))
+                .context("downloaded berlivo.exe is not a valid Windows console executable")?;
             cli_path = Some(path);
         }
         let staged = StagedUpdate {
@@ -1301,6 +1340,29 @@ mod tests {
         assert!(
             !leftover.exists(),
             "delayed delete should remove the backup"
+        );
+    }
+
+    #[test]
+    fn validate_pe_rejects_non_pe_files_and_wrong_subsystems() {
+        let dir = tempfile::tempdir().expect("dir");
+        let text = dir.path().join("not-pe.bin");
+        std::fs::write(&text, b"plain text payload pretending to be an exe").expect("write");
+        let error = validate_pe(&text, Some(2)).expect_err("non-PE must fail");
+        assert!(error.to_string().contains("missing MZ header"), "{error}");
+        let console = dir.path().join("cli.exe");
+        let mut bytes = vec![0u8; 0x100];
+        bytes[0..2].copy_from_slice(b"MZ");
+        bytes[0x3C..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+        bytes[0x80..0x84].copy_from_slice(b"PE\0\0");
+        bytes[0x98..0x9A].copy_from_slice(&0x20Bu16.to_le_bytes());
+        bytes[0x98 + 68..0x98 + 70].copy_from_slice(&3u16.to_le_bytes());
+        std::fs::write(&console, &bytes).expect("write");
+        validate_pe(&console, Some(3)).expect("console PE accepted");
+        let error = validate_pe(&console, Some(2)).expect_err("GUI expected");
+        assert!(
+            error.to_string().contains("subsystem 3, expected 2"),
+            "{error}"
         );
     }
 

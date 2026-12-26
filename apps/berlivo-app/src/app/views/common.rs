@@ -321,6 +321,7 @@ fn button(ui: &mut Ui, text: &str, tone: Tone, enabled: bool) -> Response {
         }
     }
 
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, text));
     response
 }
 
@@ -404,6 +405,9 @@ pub fn hardware_chip(ui: &mut Ui, text: &str, selected: bool) -> Response {
             theme::focus_ring(painter, rect.shrink(1.0), theme::RADIUS_SM);
         }
     }
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, text)
+    });
     response
 }
 
@@ -436,18 +440,24 @@ pub fn mini_waveform_oled(
 
 /// 26x26 square graphite micro-key with a hover tooltip.
 pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str) -> Response {
-    theme::icon_button(ui, 26.0, theme::IconTone::Quiet, |painter, rect, ink| {
+    let enabled = ui.is_enabled();
+    let response = theme::icon_button(ui, 26.0, theme::IconTone::Quiet, |painter, rect, ink| {
         icons::draw(painter, rect, icon, ink)
     })
-    .on_hover_text(tooltip)
+    .on_hover_text(tooltip);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, tooltip));
+    response
 }
 
 /// Boxless low-emphasis icon action for repeated row-level actions.
 pub fn ghost_icon_button(ui: &mut Ui, icon: Icon, tooltip: &str) -> Response {
-    theme::icon_button(ui, 26.0, theme::IconTone::Ghost, |painter, rect, ink| {
+    let enabled = ui.is_enabled();
+    let response = theme::icon_button(ui, 26.0, theme::IconTone::Ghost, |painter, rect, ink| {
         icons::draw(painter, rect, icon, ink)
     })
-    .on_hover_text(tooltip)
+    .on_hover_text(tooltip);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, tooltip));
+    response
 }
 
 // ---------------------------------------------------------------------------
@@ -606,7 +616,7 @@ pub fn setting_row(
 pub fn setting_toggle(ui: &mut Ui, title: &str, desc: &str, value: &mut bool) -> bool {
     let mut changed = false;
     setting_row(ui, title, desc, |ui| {
-        if toggle(ui, value).changed() {
+        if theme::toggle_labeled(ui, value, title).changed() {
             changed = true;
         }
     });

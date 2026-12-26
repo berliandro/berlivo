@@ -518,7 +518,10 @@ fn hero_column(
     let mut tone = app.settings.audio.sound_effect_volume.clamp(0.0, 1.0);
     let mut tone_changed = false;
     centered_fixed(ui, width, 224.0, 62.0, |ui| {
-        if knob::trim(ui, &mut tone, 21.0).changed() {
+        let tone_resp = knob::trim(ui, &mut tone, 21.0);
+        // Name the rotary trim for screen readers (slider role + 0..1 value).
+        tone_resp.widget_info(|| egui::WidgetInfo::slider(true, tone as f64, "Tone volume"));
+        if tone_resp.changed() {
             tone_changed = true;
         }
         ui.add_space(theme::S12);
@@ -877,6 +880,7 @@ fn dictate_route_column(
         show_tick_labels: true,
         decimals: 0,
         label_suffix: "%".into(),
+        accessible_label: "Input sensitivity".into(),
         ..fader::FaderConfig::default()
     };
     ui.vertical_centered(|ui| {
@@ -1029,7 +1033,8 @@ fn dictate_route_column(
                 },
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                toggle(ui, &mut smart).changed()
+                theme::toggle_labeled(ui, &mut smart, "Gemini first when the language is Auto")
+                    .changed()
             })
             .inner
         })

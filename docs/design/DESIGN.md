@@ -395,3 +395,23 @@ licence files.
 - `BERLIVO_HUD_DUMP=1` saves the first rasterised HUD bitmap (premultiplied RGBA PNG, shadow +
   transparency) to `%TEMP%\berlivo-hud-dump.png` for pixel inspection
 - `BERLIVO_HOME=<dir>` relocates settings/history for seeded screenshots
+
+## 11. Post-0.5.1 readiness notes (no visual redesign)
+
+- **Tray**: the 32 px tray icon keeps the aluminum tile + acoustic bars; while dictating or
+  recording a meeting a record-red badge ringed in tile aluminum sits in the bottom-right corner.
+  Tooltip and popup labels follow engine state; the popup itself keeps the native Windows menu
+  (Show Berlivo / Start·Stop dictation / Paste last dictation / Quit Berlivo). Left click restores
+  the window, right click opens the popup. Onboarding step 2 mentions tray behavior.
+- **Window chrome**: frameless 40 px title bar unchanged; its three controls now expose
+  AccessKit names (`Minimize window`, `Maximize window`/`Restore window`, `Close window`). Window
+  placement persists across launches (clamped to visible work area).
+- **Accessibility roles/names** (AccessKit enabled): custom hardware buttons and icon buttons
+  report `Button`, toggles report `CheckBox` with the setting title, the INPUT SENSITIVITY fader
+  and TONE VOLUME rotary trim report `Slider` (fader exposes 0–100 numeric value), and segmented
+  selectors report `Button` with `"option / option — selected …"`. Focus rings stay as designed;
+  keyboard Space/Enter activates focused clickable controls and arrow keys change a focused
+  segmented control.
+- **About → Diagnostics**: new flat section below Activity with two secondary keys
+  (`Copy diagnostics`, `Save support bundle`) and a one-line status message; prose follows the
+  same measure and typography as neighbouring sections.

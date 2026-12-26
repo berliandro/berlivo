@@ -12,6 +12,19 @@ use berlivo_core::updates::{
 use sha2::{Digest, Sha256};
 use tiny_http::{Header, Response, Server};
 
+/// Minimal valid PE32+ executable with the given subsystem and extra payload.
+fn fake_pe(subsystem: u16, payload: &[u8]) -> Vec<u8> {
+    let mut bytes = vec![0u8; 0x100];
+    bytes[0..2].copy_from_slice(b"MZ");
+    bytes[0x3C..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+    bytes[0x80..0x84].copy_from_slice(b"PE\0\0");
+    let opt = 0x80 + 24;
+    bytes[opt..opt + 2].copy_from_slice(&0x20Bu16.to_le_bytes());
+    bytes[opt + 68..opt + 70].copy_from_slice(&subsystem.to_le_bytes());
+    bytes.extend_from_slice(payload);
+    bytes
+}
+
 fn sha256(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
@@ -20,8 +33,8 @@ fn sha256(bytes: &[u8]) -> String {
 
 #[test]
 fn update_check_stage_verify_and_swap_against_local_release_server() {
-    let app_bytes = b"NEW-APP-BINARY-v0.2.0".to_vec();
-    let cli_bytes = b"NEW-CLI-BINARY-v0.2.0".to_vec();
+    let app_bytes = fake_pe(2, b"NEW-APP-BINARY-v0.2.0");
+    let cli_bytes = fake_pe(3, b"NEW-CLI-BINARY-v0.2.0");
     let server = Arc::new(Server::http("127.0.0.1:0").expect("bind mock release server"));
     let port = server.server_addr().to_ip().expect("ip").port();
     let base = format!("http://127.0.0.1:{port}");

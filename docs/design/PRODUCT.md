@@ -118,3 +118,23 @@ These are non-negotiable for any UI/UX pass:
 - "Hex 3.9 parity" is existing product vocabulary for the feature comparison; keep factual parity
   claims accurate rather than decorative.
 - Long names, paths and transcript titles must ellipsize rather than overlap or clip.
+
+## Post-0.5.1 readiness (professional polish)
+
+- **Trust/release**: `scripts/release.ps1` builds, optionally signs (signtool + Authenticode
+  verification; no certificate is currently configured so releases remain unsigned and SmartScreen
+  may warn), packages and verifies releases (`scripts/verify-release.ps1`: PE subsystem/icon/version,
+  SHA256SUMS, zip bytes). See `docs/release-checklist.md`.
+- **Install/update hygiene**: installer/updater/helper clean stale `*.old.exe`, `*.old`, `*.new` and
+  `*.download` artifacts; failed stages roll back; installer self-delete works verbatim through
+  `cmd /C`.
+- **Tray + window state**: tray tooltip/menu/icon reflect recording state; left click restores,
+  right click opens the menu; size/position/maximized persist and are clamped to the visible work
+  area across monitor/DPI changes; hidden launches stay parked as tool windows.
+- **Updater/network**: bounded retries with backoff for transient failures, Atom feed fallback on
+  API rate limits, cached last-good check for 12 h when both fail, PE subsystem validation on
+  staged assets.
+- **Diagnostics + accessibility**: redacted rotating logs, panic minidumps, About support bundle
+  (no keys/tokens); AccessKit exposes roles/names for custom hardware widgets and window controls
+  (AccessKit transitive crates are the only new runtime dependency, justified by screen-reader
+  support). Parked idle CPU is roughly halved and wake latency stays single-digit milliseconds.

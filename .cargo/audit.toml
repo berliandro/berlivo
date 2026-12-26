@@ -1,0 +1,13 @@
+# cargo-audit configuration.
+#
+# cargo-audit scans the entire Cargo.lock, including optional Linux/GTK chains
+# (accesskit_unix → atspi → zbus_xml → quick-xml 0.30, gtk3 → glib 0.18) that
+# are never compiled for Berlivo's Windows target. They are absent from
+# `cargo tree --target x86_64-pc-windows-msvc -i <crate>`.
+# Re-check these if Berlivo ever gains a Linux target or egui is upgraded.
+[advisories]
+ignore = [
+    "RUSTSEC-2026-0194", # quick-xml 0.30.0 duplicate-attribute DoS (Linux AT-SPI chain only)
+    "RUSTSEC-2026-0195", # quick-xml 0.30.0 namespace allocation DoS (Linux AT-SPI chain only)
+    "RUSTSEC-2024-0429", # glib 0.18.5 VariantStrIter unsoundness (gtk3 Linux chain only)
+]

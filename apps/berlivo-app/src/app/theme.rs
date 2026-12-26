@@ -320,6 +320,11 @@ pub fn toggle(ui: &mut Ui, value: &mut bool) -> Response {
     super::hardware::toggle::toggle(ui, value, &super::hardware::toggle::ToggleConfig::default())
 }
 
+/// Hardware toggle with an explicit screen-reader label (the setting title).
+pub fn toggle_labeled(ui: &mut Ui, value: &mut bool, label: &str) -> Response {
+    super::hardware::toggle::toggle_with_label(ui, value, label)
+}
+
 /// Square graphite micro-key (`IconTone::Quiet`) or a boxless low-emphasis
 /// action (`IconTone::Ghost`) with a centered 16px engraved icon.
 pub fn icon_button(

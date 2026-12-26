@@ -13,6 +13,8 @@ cargo's stderr output into a terminating `NativeCommandError` when
       snapshot in `docs/parity-checklist.md` (real asset sizes, verified items).
 - [ ] Update `docs/architecture.md`, `docs/design/DESIGN.md` and
       `docs/design/PRODUCT.md` when behavior or geometry changed.
+- [ ] Run the dependency audit: `cargo audit` (see `docs/security.md`; exits 0
+      with `.cargo/audit.toml`, remaining warnings are unmaintained-informational).
 - [ ] Run all checks:
 
       powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1
@@ -45,7 +47,8 @@ The script runs, in order:
 4. `cargo build --release -p berlivo-setup` (embeds the app + CLI).
 5. When signing is configured, Authenticode-signs `berlivo-setup.exe`.
 6. Copies the three executables, `README.md`, `LICENSE`,
-   `THIRD_PARTY_NOTICES.md` and `docs\{parity-checklist,installer,providers,architecture}.md`
+   `THIRD_PARTY_NOTICES.md`, `CHANGELOG.md` and
+   `docs\{parity-checklist,installer,providers,architecture,security,release-checklist}.md`
    into `dist\`, writes `SHA256SUMS.txt` (`<sha256>  <file>` lowercase, ASCII,
    no BOM), builds `Berlivo-<version>-windows-x64.zip`, and appends the zip
    digest to `SHA256SUMS.txt`.

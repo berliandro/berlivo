@@ -838,7 +838,7 @@ fn row(ui: &mut Ui, title: &str, desc: &str, rail_w: f32, control: impl FnOnce(&
 fn toggle_row(ui: &mut Ui, title: &str, desc: &str, value: &mut bool) -> bool {
     let mut changed = false;
     row(ui, title, desc, TOGGLE_RAIL_W, |ui| {
-        if toggle(ui, value).changed() {
+        if theme::toggle_labeled(ui, value, title).changed() {
             changed = true;
         }
     });

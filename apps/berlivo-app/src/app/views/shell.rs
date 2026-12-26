@@ -240,11 +240,22 @@ fn title_bar(ui: &mut Ui, ctx: &egui::Context) {
 fn window_control(ui: &mut Ui, rect: Rect, kind: WindowControl, maximized: bool) -> egui::Response {
     let id = ui.id().with(("window-control", kind as u8));
     let response = ui.interact(rect, id, Sense::click());
+    if response.clicked() {
+        response.request_focus();
+    }
     let hovered = response.hovered();
     let pressed = response.is_pointer_button_down_on();
     if hovered {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
+    let accessible_name = match kind {
+        WindowControl::Minimize => "Minimize window",
+        WindowControl::Maximize if maximized => "Restore window",
+        WindowControl::Maximize => "Maximize window",
+        WindowControl::Close => "Close window",
+    };
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, accessible_name));
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         let is_close = kind == WindowControl::Close;

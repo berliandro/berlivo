@@ -193,8 +193,9 @@ $zipPath = Join-Path $dist $zipName
 if (Test-Path -LiteralPath $zipPath) {
     $zipExpected = @(
         'berlivo-app.exe', 'berlivo.exe', 'berlivo-setup.exe', 'SHA256SUMS.txt',
-        'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md',
-        'docs/parity-checklist.md', 'docs/installer.md', 'docs/providers.md', 'docs/architecture.md'
+        'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'CHANGELOG.md',
+        'docs/parity-checklist.md', 'docs/installer.md', 'docs/providers.md', 'docs/architecture.md',
+        'docs/security.md', 'docs/release-checklist.md'
     )
     $zip = $null
     try {

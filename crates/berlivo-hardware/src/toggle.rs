@@ -15,7 +15,7 @@ use super::paint::{round_rect_poly, with_alpha};
 use super::tokens::*;
 
 /// Visual + hit-area configuration for a toggle switch.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct ToggleConfig {
     /// Capsule width.
     pub width: f32,
@@ -23,6 +23,9 @@ pub struct ToggleConfig {
     pub height: f32,
     /// Padding between the capsule edge and the thumb.
     pub thumb_inset: f32,
+    /// Accessible name announced by screen readers (for example the setting
+    /// row title). Exposed as a checkbox role with on/off state.
+    pub accessible_label: String,
 }
 
 impl Default for ToggleConfig {
@@ -31,8 +34,22 @@ impl Default for ToggleConfig {
             width: 38.0,
             height: 22.0,
             thumb_inset: 2.0,
+            accessible_label: "Toggle".into(),
         }
     }
+}
+
+/// Hardware toggle with an explicit screen-reader label.
+pub fn toggle_with_label(ui: &mut Ui, value: &mut bool, label: &str) -> Response {
+    let cfg = ToggleConfig {
+        accessible_label: if label.trim().is_empty() {
+            "Toggle".into()
+        } else {
+            label.to_owned()
+        },
+        ..ToggleConfig::default()
+    };
+    toggle(ui, value, &cfg)
 }
 
 /// Paint a toggle at `t` (0 = off, 1 = on).
@@ -148,7 +165,12 @@ pub fn toggle(ui: &mut Ui, value: &mut bool, cfg: &ToggleConfig) -> Response {
     }
 
     response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, *value, "")
+        egui::WidgetInfo::selected(
+            egui::WidgetType::Checkbox,
+            enabled,
+            *value,
+            cfg.accessible_label.as_str(),
+        )
     });
     response
 }

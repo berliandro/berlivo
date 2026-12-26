@@ -6,7 +6,7 @@
 //! anywhere (including the active half) flips to the other option.
 
 use egui::{
-    Color32, CornerRadius, CursorIcon, Painter, Pos2, Rect, Response, Sense, Shape, Stroke,
+    Color32, CornerRadius, CursorIcon, Key, Painter, Pos2, Rect, Response, Sense, Shape, Stroke,
     StrokeKind, Ui, Vec2,
 };
 
@@ -118,6 +118,34 @@ pub fn segmented_with(
         ui.allocate_exact_size(Vec2::new(cfg.width.max(40.0), cfg.height.max(18.0)), sense);
 
     let mut clicked = None;
+    if enabled && !labels.is_empty() {
+        // Keyboard: a focused segmented control responds to Space/Enter
+        // (egui's fake click) and additionally to the arrow keys / Home / End.
+        if response.has_focus() {
+            let (next, previous, home, end) = ui.input(|i| {
+                (
+                    i.key_pressed(Key::ArrowRight) || i.key_pressed(Key::ArrowDown),
+                    i.key_pressed(Key::ArrowLeft) || i.key_pressed(Key::ArrowUp),
+                    i.key_pressed(Key::Home),
+                    i.key_pressed(Key::End),
+                )
+            });
+            let current = selected.min(labels.len() - 1);
+            if next || previous || home || end {
+                clicked = Some(if home {
+                    0
+                } else if end {
+                    labels.len() - 1
+                } else if cfg.binary_toggle && labels.len() == 2 {
+                    1 - current
+                } else if next {
+                    (current + 1).min(labels.len() - 1)
+                } else {
+                    current.saturating_sub(1)
+                });
+            }
+        }
+    }
     if ui.is_rect_visible(rect) {
         let segments = paint(ui.painter(), rect, labels, selected, cfg.font_size);
         if enabled {
@@ -129,14 +157,15 @@ pub fn segmented_with(
                 let hit = response
                     .interact_pointer_pos()
                     .and_then(|pos| segments.iter().position(|seg| seg.contains(pos)));
+                let keyboard = clicked.take();
                 clicked = if cfg.binary_toggle && labels.len() == 2 {
                     let current = selected.min(1);
-                    Some(match hit {
+                    keyboard.or(Some(match hit {
                         Some(index) if index != current => index,
                         _ => 1 - current,
-                    })
+                    }))
                 } else {
-                    hit
+                    hit.or(keyboard)
                 };
             }
         }
@@ -159,6 +188,16 @@ pub fn segmented_with(
         }
     }
 
+    // Expose the control to accessibility tools (AccessKit/Narrator): a button
+    // whose name lists the options and the currently selected one.
+    let accessible = if labels.is_empty() {
+        "Selector".to_owned()
+    } else {
+        let current = labels[selected.min(labels.len() - 1)];
+        format!("{} — selected {current}", labels.join(" / "))
+    };
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, &accessible));
     SegmentedResponse { response, clicked }
 }
 

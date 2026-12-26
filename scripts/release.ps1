@@ -146,10 +146,10 @@ New-Item -ItemType Directory -Force -Path $dist | Out-Null
 foreach ($name in 'berlivo-app.exe', 'berlivo.exe', 'berlivo-setup.exe') {
     Copy-Item -LiteralPath "target\release\$name" -Destination (Join-Path $dist $name) -Force
 }
-Copy-Item -LiteralPath README.md, LICENSE, THIRD_PARTY_NOTICES.md -Destination $dist -Force
+Copy-Item -LiteralPath README.md, LICENSE, THIRD_PARTY_NOTICES.md, CHANGELOG.md -Destination $dist -Force
 $docsDist = Join-Path $dist 'docs'
 New-Item -ItemType Directory -Force -Path $docsDist | Out-Null
-Copy-Item -LiteralPath docs\parity-checklist.md, docs\installer.md, docs\providers.md, docs\architecture.md -Destination $docsDist -Force
+Copy-Item -LiteralPath docs\parity-checklist.md, docs\installer.md, docs\providers.md, docs\architecture.md, docs\security.md, docs\release-checklist.md -Destination $docsDist -Force
 
 # SHA256SUMS.txt format expected by the updater: "<sha256>  <file name>".
 $sums = foreach ($name in 'berlivo-app.exe', 'berlivo.exe', 'berlivo-setup.exe') {

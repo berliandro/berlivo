@@ -14,6 +14,19 @@ use berlivo_core::updates::{
 use sha2::{Digest, Sha256};
 use tiny_http::{Header, Response, Server};
 
+/// Minimal valid PE32+ executable with the given subsystem and extra payload.
+fn fake_pe(subsystem: u16, payload: &[u8]) -> Vec<u8> {
+    let mut bytes = vec![0u8; 0x100];
+    bytes[0..2].copy_from_slice(b"MZ");
+    bytes[0x3C..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+    bytes[0x80..0x84].copy_from_slice(b"PE\0\0");
+    let opt = 0x80 + 24;
+    bytes[opt..opt + 2].copy_from_slice(&0x20Bu16.to_le_bytes());
+    bytes[opt + 68..opt + 70].copy_from_slice(&subsystem.to_le_bytes());
+    bytes.extend_from_slice(payload);
+    bytes
+}
+
 fn sha256(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
@@ -22,10 +35,11 @@ fn sha256(bytes: &[u8]) -> String {
 
 #[test]
 fn updater_retries_rolls_back_and_uses_cache_when_rate_limited() {
-    let app_bytes = b"RESILIENT-APP-v0.2.0".to_vec();
-    let cli_bytes = b"RESILIENT-CLI-v0.2.0".to_vec();
+    let app_bytes = fake_pe(2, b"RESILIENT-APP-v0.2.0");
+    let cli_bytes = fake_pe(3, b"RESILIENT-CLI-v0.2.0");
     let app_hash = sha256(&app_bytes);
     let cli_hash = sha256(&cli_bytes);
+    let cli_hash_for_wrong_kind = cli_hash.clone();
 
     let server = Arc::new(Server::http("127.0.0.1:0").expect("bind mock release server"));
     let port = server.server_addr().to_ip().expect("ip").port();
@@ -169,6 +183,16 @@ fn updater_retries_rolls_back_and_uses_cache_when_rate_limited() {
         !update_dir.join("v0.2.0").exists(),
         "failed stage must not leave a partial version directory"
     );
+
+    // 3b. A checksum-correct but wrong-subsystem asset (console PE as the app)
+    //     is rejected by PE validation and rolled back too.
+    let mut wrong_kind = info.release.clone();
+    wrong_kind.assets[0].digest_sha256 = Some(cli_hash_for_wrong_kind);
+    wrong_kind.assets[0].url = format!("{base}/assets/berlivo.exe");
+    let error = stage_update(&wrong_kind, &update_dir, |_, _, _| {}).expect_err("wrong PE kind");
+    let message = format!("{error:#}");
+    assert!(message.contains("PE subsystem 3, expected 2"), "{message}");
+    assert!(!update_dir.join("v0.2.0").exists());
 
     // 4. API rate-limited + Atom feed down: retries are bounded, then the cached
     //    result is returned with a note instead of failing the check.
