@@ -188,18 +188,27 @@ fn run(args: Args) -> anyhow::Result<()> {
     };
     // 1200 x 760 outer (frameless): the 40 px custom title bar sits above a
     // 1200 x 720 content area, matching the previous effective page height.
-    let (size, position) = centered_geometry(1200.0, 760.0);
+    // The last saved placement (if any) is clamped to a visible monitor work
+    // area and restored; the first frame re-applies it in exact physical pixels.
+    let saved_window = berlivo_core::Settings::load(&paths)
+        .unwrap_or_default()
+        .window_placement;
+    let geometry = platform::launch_geometry(saved_window.as_ref(), 1200.0, 760.0);
     // Frameless main window: the app draws its own modern title bar (drag
     // region + minimize / maximize / close controls) on the studio backdrop,
     // so no dark or foreign OS chrome interrupts the light hardware world.
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Berlivo")
         .with_decorations(false)
-        .with_inner_size(size)
-        .with_min_inner_size([1000.0, 600.0])
+        .with_inner_size(geometry.size)
+        .with_min_inner_size([
+            platform::MIN_WINDOW_LOGICAL.0,
+            platform::MIN_WINDOW_LOGICAL.1,
+        ])
         .with_icon(icon)
-        .with_visible(!hidden);
-    if let Some(position) = position {
+        .with_visible(!hidden)
+        .with_maximized(geometry.maximized);
+    if let Some(position) = geometry.position {
         viewport = viewport.with_position(position);
     }
     let options = eframe::NativeOptions {
@@ -225,62 +234,4 @@ fn run(args: Args) -> anyhow::Result<()> {
     }
     hotkeys::log_line("berlivo-app exited");
     Ok(())
-}
-
-/// Desired window size clamped to the primary monitor's work area, plus a
-/// centered logical position so the window never opens under the taskbar or
-/// off-screen on scaled displays.
-fn centered_geometry(desired_w: f32, desired_h: f32) -> ([f32; 2], Option<[f32; 2]>) {
-    #[cfg(windows)]
-    {
-        use windows::Win32::Foundation::RECT;
-        use windows::Win32::Graphics::Gdi::{GetDC, GetDeviceCaps, ReleaseDC, LOGPIXELSX};
-        use windows::Win32::UI::HiDpi::{
-            SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
-        };
-        use windows::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETWORKAREA};
-        // Make this process DPI-aware before reading the monitor work area so
-        // coordinates are physical pixels; winit keeps the same awareness.
-        // SAFETY: standard per-monitor DPI awareness opt-in for this process.
-        let _ =
-            unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
-        let mut rect = RECT::default();
-        // SAFETY: SystemParametersInfoW writes into a live RECT for SPI_GETWORKAREA.
-        let ok = unsafe {
-            SystemParametersInfoW(
-                SPI_GETWORKAREA,
-                0,
-                Some(&mut rect as *mut RECT as *mut core::ffi::c_void),
-                Default::default(),
-            )
-            .is_ok()
-        };
-        if ok {
-            // Screen DC DPI reflects the actual display scale under per-monitor
-            // awareness (GetDpiForSystem can report 96 on some multi-monitor setups).
-            let dpi = unsafe {
-                let dc = GetDC(None);
-                let value = if dc.is_invalid() {
-                    96
-                } else {
-                    GetDeviceCaps(dc, LOGPIXELSX)
-                };
-                ReleaseDC(None, dc);
-                value
-            };
-            let scale = (dpi as f32 / 96.0).max(0.75);
-            let work_w = (rect.right - rect.left) as f32 / scale;
-            let work_h = (rect.bottom - rect.top) as f32 / scale;
-            let w = desired_w.min((work_w - 24.0).max(800.0));
-            let h = desired_h.min((work_h - 24.0).max(560.0));
-            let x = rect.left as f32 / scale + ((work_w - w) * 0.5).max(0.0);
-            let y = rect.top as f32 / scale + ((work_h - h) * 0.5).max(0.0);
-            return ([w, h], Some([x, y]));
-        }
-        ([desired_w, desired_h], None)
-    }
-    #[cfg(not(windows))]
-    {
-        ([desired_w, desired_h], None)
-    }
 }

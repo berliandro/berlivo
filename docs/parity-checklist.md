@@ -78,6 +78,53 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-26.
       the real `%APPDATA%\Berlivo` / `%LOCALAPPDATA%\Berlivo` untouched. A final
       fresh reinstall left 0.5.1 installed. Screenshot evidence:
       `%TEMP%\berlivo-qa\onboarding-fresh-install.png` (temp only).
+- [x] **Tray UX: dynamic labels, recording icon, first-run hint.** The tray
+      tooltip and menu now follow the engine: `Berlivo — cloud voice-to-text` /
+      `Berlivo — recording dictation` / `Berlivo — recording meeting` /
+      `Berlivo — transcribing…`; the menu item reads `Start dictation` while
+      idle, `Stop dictation` while recording and `Transcribing…` (disabled)
+      while busy; the icon gains a record-red badge in the bottom-right corner
+      while dictating or recording a meeting. Left-click now only restores the
+      window (right-click opens the menu; `with_menu_on_left_click(false)`).
+      First close-to-tray sets `general.tray_hint_shown`, queues a one-time
+      toast ("Berlivo keeps running in the tray…") shown on the next restore,
+      and onboarding step 2 explains the tray behaviour.
+      Verified against the real Windows 11 tray (`tray-qa.ps1` in the QA temp
+      folder): opened the hidden-icons overflow via UI Automation, invoked the
+      `Berlivo - cloud voice-to-text` button; right-click opened the native
+      `#32768` popup (`tray-menu-idle.png`); clicking item 2 ("Start
+      dictation") put `GET /status` into `recording` with log
+      `tray started dictation`; the tray button showed the recording tooltip
+      and badge (`tray-icon-recording.png`, `tray-menu-recording.png` reads
+      "Stop dictation"); clicking item 2 again logged `tray stopped dictation`;
+      `POST /window hide` parked the window at `(-32000,-32000)` and a real
+      left-click on the tray icon restored `(540,330) 1800×1140` with
+      `exstyle 0x40110`; clicking "Quit Berlivo" exited the process and removed
+      `local-api.json`. Note: Windows 11's XAML tray appends the previous
+      tooltip to the UIA name after NIM_MODIFY (its own Windows Security icon
+      shows the same concatenation); the live tooltip/menu text is correct.
+- [x] **Window size/position/maximized persistence.** `Settings.window_placement`
+      stores the normal window rectangle in physical pixels + `maximized`;
+      `platform::window_placement` reads it via `GetWindowPlacement` while
+      maximized (so the restored size survives), ignores parked/minimized
+      states; `launch_geometry` and `apply_saved_window_placement` clamp it to
+      the nearest monitor work area (min 1000×600 logical scaled by monitor
+      DPI, re-centered when the old monitor is gone) and re-maximize;
+      changes are debounced (700 ms) and flushed on hide/quit.
+      Verified with `winstate-qa.ps1` against the release build at 150% DPI:
+      fresh launch centers 1800×1140; moving to `300,180 1500×950` persists
+      the physical rect after the debounce; relaunch restores it; maximizing
+      persists `maximized:true` with the normal rect kept; relaunch is zoomed
+      and un-maximizing returns to `300,180 1500×950`; minimizing does not
+      overwrite placement; closing to tray persists the normal rect before
+      parking; an injected off-screen placement `(5000,4000)` was clamped and
+      centered to `690,425 1500×950` and re-saved; `--hidden` launch parks at
+      `(-32000,-32000)` `exstyle 0x190` (no taskbar button) and `POST
+      /window show` restores the saved rect. Hidden-launch parking needed
+      `platform::ensure_parked`: winit re-applied its stored window flags
+      after the first-frame park and restored `WS_EX_APPWINDOW`/its own
+      off-screen position; re-asserting the tool-window style each hidden
+      frame fixes it (`exstyle 0x190` confirmed).
 - [ ] Still unverified: genuine clean VM / new Windows user profile (first-ever
       HKCU/PATH state), and updating from installed 0.5.1 to a later
       published release.

@@ -26,7 +26,9 @@ use berlivo_core::provider::{
     TranscriptionMode,
 };
 use berlivo_core::secrets::{SecretStore, Secrets};
-use berlivo_core::settings::{DictationMode, Settings, ShortcutMode, SummariesMode};
+use berlivo_core::settings::{
+    DictationMode, Settings, ShortcutMode, SummariesMode, WindowPlacement,
+};
 use berlivo_core::updates::{self, StagedUpdate, UpdateInfo};
 use berlivo_core::{vocab, VERSION};
 use eframe::egui;
@@ -38,7 +40,7 @@ use crate::engine::{self, DictationDone, DictationJob, MeetingFinished, PasteMod
 use crate::hotkeys::{self, HookConfig};
 use crate::messages::{AppCommand, HotkeyAction, HotkeyKind, HudAction, TrayAction, UiSender};
 use crate::platform::{self, ForegroundInfo, PasteOptions};
-use crate::tray::{self, TrayHandle};
+use crate::tray::{self, TrayHandle, TrayStatus};
 
 /// Sidebar panes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -327,7 +329,13 @@ pub struct BerlivoApp {
     window_parked: bool,
     pub quitting: bool,
     pub api_info: Option<LocalApiInfo>,
-    _tray: Option<TrayHandle>,
+    tray: Option<TrayHandle>,
+    /// Set on the first close-to-tray; the hint toast shows on next restore.
+    tray_hint_pending: bool,
+    /// First frame applies the saved window placement in physical pixels.
+    initial_placement_applied: bool,
+    /// Debounce timer for writing a moved/resized window back to settings.
+    window_placement_dirty_since: Option<Instant>,
     _single_instance: Option<()>,
     pub recent_events: Vec<(i64, String, String)>,
     hud_geometry: Option<(f32, f32, f32, f32)>,
@@ -447,7 +455,10 @@ impl BerlivoApp {
             window_parked: false,
             quitting: false,
             api_info,
-            _tray: tray,
+            tray,
+            tray_hint_pending: false,
+            initial_placement_applied: false,
+            window_placement_dirty_since: None,
             _single_instance: None,
             recent_events: Vec::new(),
             hud_geometry: platform::work_area_logical(),
@@ -653,10 +664,26 @@ impl BerlivoApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        if self.tray_hint_pending {
+            self.tray_hint_pending = false;
+            self.toast(
+                "Berlivo keeps running in the tray — click the tray icon or press your shortcut anytime.",
+            );
+            self.log_event("tray", "first-run tray hint shown");
+        }
         ctx.request_repaint();
     }
 
     pub fn hide_window(&mut self, ctx: &egui::Context) {
+        // Persist the window size/position before parking moves it off-screen.
+        self.capture_window_placement();
+        self.flush_window_placement(true);
+        if !self.settings.general.tray_hint_shown {
+            self.settings.general.tray_hint_shown = true;
+            self.tray_hint_pending = true;
+            let _ = self.settings.save(&self.paths);
+            self.log_event("tray", "first hide to tray; hint queued");
+        }
         self.window_hidden = true;
         // Park off-screen with no taskbar button instead of winit Visible(false):
         // a hidden winit window stops receiving RedrawRequested, which froze
@@ -667,6 +694,73 @@ impl BerlivoApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         }
         ctx.request_repaint();
+    }
+
+    /// Quit from any UI/API/tray path, saving the window placement first.
+    fn request_quit(&mut self, ctx: &egui::Context) {
+        self.capture_window_placement();
+        self.flush_window_placement(true);
+        self.quitting = true;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
+    fn capture_window_placement(&mut self) -> bool {
+        if self.window_hidden || self.window_parked {
+            return false;
+        }
+        let Some(current) = platform::window_placement("Berlivo") else {
+            return false;
+        };
+        if self.settings.window_placement == Some(current) {
+            return false;
+        }
+        self.settings.window_placement = Some(current);
+        self.window_placement_dirty_since = Some(Instant::now());
+        true
+    }
+
+    /// Write the window placement once it has been stable for a moment (or
+    /// immediately when `force` is set, e.g. before hiding or quitting).
+    fn flush_window_placement(&mut self, force: bool) {
+        let Some(since) = self.window_placement_dirty_since else {
+            return;
+        };
+        if !force && since.elapsed() < Duration::from_millis(700) {
+            return;
+        }
+        match self.settings.save(&self.paths) {
+            Ok(()) => {
+                self.window_placement_dirty_since = None;
+                let saved: Option<WindowPlacement> = self.settings.window_placement;
+                self.log_event("window", &format!("saved placement {saved:?}"));
+            }
+            Err(error) => {
+                if force {
+                    self.window_placement_dirty_since = None;
+                    self.log_event("window", &format!("saving placement failed: {error}"));
+                }
+            }
+        }
+    }
+
+    /// Current tray state derived from the dictation engine and meeting recorder.
+    fn tray_status(&self) -> TrayStatus {
+        if self.state == EngineState::Recording {
+            TrayStatus::Recording
+        } else if self.meeting_recorder.is_some() {
+            TrayStatus::MeetingRecording
+        } else if self.state == EngineState::Transcribing {
+            TrayStatus::Transcribing
+        } else {
+            TrayStatus::Idle
+        }
+    }
+
+    fn sync_tray(&mut self) {
+        let status = self.tray_status();
+        if let Some(tray) = self.tray.as_mut() {
+            tray.sync(status);
+        }
     }
 
     fn tick_live_text(&mut self) {
@@ -902,8 +996,7 @@ impl BerlivoApp {
                 let _ = self.paste_last();
             }
             TrayAction::Quit => {
-                self.quitting = true;
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                self.request_quit(ctx);
             }
         }
     }
@@ -2800,8 +2893,7 @@ impl BerlivoApp {
         match command.spawn() {
             Ok(_) => {
                 self.log_event("update", &format!("restarting into {}", staged.version));
-                self.quitting = true;
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                self.request_quit(ctx);
             }
             Err(error) => {
                 self.ui.update.error = Some(format!("could not start update helper: {error}"));
@@ -3366,8 +3458,7 @@ impl BerlivoApp {
             }
             ("POST", "/shutdown") => {
                 send(reply, Ok(json!({"ok": true})));
-                self.quitting = true;
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                self.request_quit(ctx);
             }
             ("POST", "/onboarding") => {
                 self.ui.onboarding_step = Some(0);
@@ -3668,8 +3759,7 @@ impl BerlivoApp {
                         }
                     }
                     "quit" => {
-                        self.quitting = true;
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        self.request_quit(ctx);
                         Ok(json!({"ok": true}))
                     }
                     other => Err(format!(
@@ -3761,6 +3851,11 @@ impl BerlivoApp {
 
     /// Called every frame after rendering for timers and background ticks.
     fn post_frame(&mut self, ctx: &egui::Context) {
+        // Keep the tray tooltip/icon/menu and saved window placement in sync
+        // with the live state (both are no-ops when nothing changed).
+        self.sync_tray();
+        self.capture_window_placement();
+        self.flush_window_placement(false);
         let gain = 0.35 + self.settings.audio.sensitivity.clamp(0.0, 1.0) * 1.9;
         if self.state == EngineState::Recording {
             self.level = self
@@ -3993,6 +4088,37 @@ fn normalize_layout_id(raw: &str) -> String {
 
 impl eframe::App for BerlivoApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Launch-at-login / `berlivo start` starts with ViewportBuilder visible=false.
+        // On the first frame park it off-screen as a shown tool window so the
+        // update loop keeps running for tray, hotkey and local-API commands.
+        if self.window_hidden {
+            if !self.window_parked {
+                if platform::park_window("Berlivo") {
+                    self.window_parked = true;
+                }
+            } else {
+                // Winit may re-apply its own flags/position after the first-frame
+                // park on a `visible = false` launch; keep the tool window parked.
+                platform::ensure_parked("Berlivo");
+            }
+        }
+        // Re-apply the saved placement in exact physical pixels once the window
+        // exists: clamps to the nearest monitor work area (multi-monitor/DPI)
+        // and restores the maximized state.
+        if !self.initial_placement_applied {
+            self.initial_placement_applied = true;
+            if !self.window_hidden {
+                if let Some(saved) = self.settings.window_placement {
+                    if let Some(applied) = platform::apply_saved_window_placement("Berlivo", &saved)
+                    {
+                        if applied != saved {
+                            self.settings.window_placement = Some(applied);
+                            self.window_placement_dirty_since = Some(Instant::now());
+                        }
+                    }
+                }
+            }
+        }
         // Frameless main window: ask DWM for rounded corners once the window
         // exists (Windows 11; no-op on Windows 10, retried until it applies).
         let corner_id = egui::Id::new("berlivo-round-corners");
@@ -4000,12 +4126,6 @@ impl eframe::App for BerlivoApp {
             && platform::round_window_corners("Berlivo")
         {
             ctx.data_mut(|d| d.insert_temp(corner_id, true));
-        }
-        // Launch-at-login / `berlivo start` starts with ViewportBuilder visible=false.
-        // On the first frame park it off-screen as a shown tool window so the
-        // update loop keeps running for tray, hotkey and local-API commands.
-        if self.window_hidden && !self.window_parked && platform::park_window("Berlivo") {
-            self.window_parked = true;
         }
         self.handle_key_capture(ctx);
         self.handle_close_request(ctx);
@@ -4026,6 +4146,7 @@ impl eframe::App for BerlivoApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.flush_window_placement(true);
         let _ = std::fs::remove_file(&self.paths.local_api_file);
     }
 }

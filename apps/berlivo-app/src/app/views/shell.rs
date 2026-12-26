@@ -1081,6 +1081,13 @@ fn onboarding_overlay(app: &mut BerlivoApp, ctx: &egui::Context) {
                                 12.0,
                                 theme::TEXT_SECONDARY,
                             );
+                            ui.add_space(theme::S8);
+                            prose(
+                                ui,
+                                "Closing the window hides Berlivo to the system tray so your shortcut keeps working. Left-click the tray icon to reopen it, or right-click for Start / Stop dictation and Quit.",
+                                12.0,
+                                theme::TEXT_SECONDARY,
+                            );
                         }
                         _ => {
                             label(

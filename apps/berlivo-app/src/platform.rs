@@ -797,6 +797,68 @@ pub fn park_window(_title: &str) -> bool {
     false
 }
 
+/// Re-assert the parked tray state on a hidden launch window.
+///
+/// When the window is first created with `visible = false`, winit/eframe may
+/// re-apply its own stored window flags and visibility *after* the first-frame
+/// `park_window` call, which restores `WS_EX_APPWINDOW` and winit's own
+/// off-screen position. Called every frame while hidden; cheap (three Win32
+/// queries) and a no-op once the window is parked correctly. Returns `true`
+/// when the window is (still) parked or not found yet.
+#[cfg(windows)]
+pub fn ensure_parked(title: &str) -> bool {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, GetWindowLongPtrW, GetWindowRect, SetWindowLongPtrW, SetWindowPos,
+        GWL_EXSTYLE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOZORDER, WS_EX_APPWINDOW,
+        WS_EX_TOOLWINDOW,
+    };
+    let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: Win32 style/position calls on the live main window.
+    unsafe {
+        let Ok(hwnd) = FindWindowW(PCWSTR::null(), PCWSTR(wide.as_ptr())) else {
+            return true;
+        };
+        if hwnd.0.is_null() {
+            return true;
+        }
+        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let mut rect = RECT::default();
+        if GetWindowRect(hwnd, &mut rect).is_err() {
+            return true;
+        }
+        let toolwindow = (ex_style & WS_EX_TOOLWINDOW.0 as isize) != 0
+            && (ex_style & WS_EX_APPWINDOW.0 as isize) == 0;
+        let offscreen = rect.left <= -10000 && rect.top <= -10000;
+        if toolwindow && offscreen {
+            return true;
+        }
+        if !toolwindow {
+            let parked_style =
+                (ex_style | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize);
+            let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, parked_style);
+        }
+        let width = (rect.right - rect.left).max(640);
+        let height = (rect.bottom - rect.top).max(480);
+        let _ = SetWindowPos(
+            hwnd,
+            HWND(std::ptr::null_mut()),
+            -32000,
+            -32000,
+            width,
+            height,
+            SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
+        true
+    }
+}
+
+#[cfg(not(windows))]
+pub fn ensure_parked(_title: &str) -> bool {
+    true
+}
+
 /// Restore the main window from its parked tray state.
 #[cfg(windows)]
 pub fn restore_window(_title: &str) -> bool {
@@ -840,6 +902,358 @@ pub fn restore_window(_title: &str) -> bool {
 #[cfg(not(windows))]
 pub fn restore_window(_title: &str) -> bool {
     false
+}
+
+// ---------------------------------------------------------------------------
+// Main-window placement persistence (size, position, maximized)
+
+use berlivo_core::settings::WindowPlacement;
+
+/// Minimum main-window size in logical points (matches `.with_min_inner_size`).
+pub const MIN_WINDOW_LOGICAL: (f32, f32) = (1000.0, 600.0);
+
+/// Initial main-window geometry passed to eframe (`ViewportBuilder`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LaunchGeometry {
+    pub size: [f32; 2],
+    pub position: Option<[f32; 2]>,
+    pub maximized: bool,
+}
+
+/// Clamp a desired window rectangle (physical pixels) into a monitor work
+/// area while preserving the minimum 1000×600 logical window size whenever the
+/// work area is large enough. When `center` is true the result is centered in
+/// the work area instead of keeping the desired x/y (used when the saved
+/// monitor is gone).
+pub fn clamp_window_rect(
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    work_left: i32,
+    work_top: i32,
+    work_width: i32,
+    work_height: i32,
+    scale: f32,
+    center: bool,
+) -> (i32, i32, i32, i32) {
+    let scale = if scale.is_finite() {
+        scale.max(0.75)
+    } else {
+        1.0
+    };
+    let work_w = work_width.max(1);
+    let work_h = work_height.max(1);
+    let min_w = ((MIN_WINDOW_LOGICAL.0 * scale).round() as i32).clamp(1, work_w);
+    let min_h = ((MIN_WINDOW_LOGICAL.1 * scale).round() as i32).clamp(1, work_h);
+    let w = width.max(1).clamp(min_w, work_w);
+    let h = height.max(1).clamp(min_h, work_h);
+    let max_x = work_left + (work_w - w).max(0);
+    let max_y = work_top + (work_h - h).max(0);
+    let cx = if center {
+        work_left + (work_w - w) / 2
+    } else {
+        x.clamp(work_left, max_x)
+    };
+    let cy = if center {
+        work_top + (work_h - h) / 2
+    } else {
+        y.clamp(work_top, max_y)
+    };
+    (cx, cy, w, h)
+}
+
+#[cfg(windows)]
+fn ensure_dpi_awareness() {
+    use windows::Win32::UI::HiDpi::{
+        SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    };
+    // SAFETY: process-wide DPI awareness opt-in; harmless when already set
+    // (winit keeps the same per-monitor v2 awareness).
+    let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+}
+
+/// Work area (physical px), scale factor and whether `rect` intersects any
+/// monitor. Falls back to the primary monitor when the saved monitor is gone.
+#[cfg(windows)]
+fn monitor_work_area_for(
+    rect: &windows::Win32::Foundation::RECT,
+) -> Option<(windows::Win32::Foundation::RECT, f32, bool)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromPoint, MonitorFromRect, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+        MONITOR_DEFAULTTONULL, MONITOR_DEFAULTTOPRIMARY,
+    };
+    use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForSystem, MDT_EFFECTIVE_DPI};
+    // SAFETY: monitor queries use initialized RECT/POINT/MONITORINFO values.
+    unsafe {
+        let monitor = MonitorFromRect(rect, MONITOR_DEFAULTTONULL);
+        let (monitor, intersects) = if monitor.0.is_null() {
+            let center = POINT {
+                x: rect.left + (rect.right - rect.left) / 2,
+                y: rect.top + (rect.bottom - rect.top) / 2,
+            };
+            let fallback = MonitorFromPoint(center, MONITOR_DEFAULTTOPRIMARY);
+            let fallback = if fallback.0.is_null() {
+                MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTONEAREST)
+            } else {
+                fallback
+            };
+            (fallback, false)
+        } else {
+            (monitor, true)
+        };
+        if monitor.0.is_null() {
+            return None;
+        }
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return None;
+        }
+        let mut dx = 0u32;
+        let mut dy = 0u32;
+        let dpi =
+            if GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dx, &mut dy).is_ok() && dx > 0 {
+                dx
+            } else {
+                GetDpiForSystem().max(96)
+            };
+        Some((info.rcWork, (dpi as f32 / 96.0).max(0.75), intersects))
+    }
+}
+
+/// Compute the initial viewport geometry from the saved placement (clamped to
+/// a visible monitor work area), or the default centered 1200×760 window.
+#[cfg(windows)]
+pub fn launch_geometry(
+    saved: Option<&WindowPlacement>,
+    desired_w: f32,
+    desired_h: f32,
+) -> LaunchGeometry {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{GetDC, GetDeviceCaps, ReleaseDC, LOGPIXELSX};
+    use windows::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETWORKAREA};
+    ensure_dpi_awareness();
+    if let Some(saved) = saved {
+        let rect = RECT {
+            left: saved.x,
+            top: saved.y,
+            right: saved.x.saturating_add(saved.width.max(1)),
+            bottom: saved.y.saturating_add(saved.height.max(1)),
+        };
+        if let Some((work, scale, intersects)) = monitor_work_area_for(&rect) {
+            let (x, y, w, h) = clamp_window_rect(
+                saved.x,
+                saved.y,
+                saved.width,
+                saved.height,
+                work.left,
+                work.top,
+                work.right - work.left,
+                work.bottom - work.top,
+                scale,
+                !intersects,
+            );
+            return LaunchGeometry {
+                size: [w as f32 / scale, h as f32 / scale],
+                position: Some([x as f32 / scale, y as f32 / scale]),
+                maximized: saved.maximized,
+            };
+        }
+    }
+    let mut rect = RECT::default();
+    // SAFETY: SystemParametersInfoW writes into a live RECT for SPI_GETWORKAREA.
+    let ok = unsafe {
+        SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            Some(&mut rect as *mut RECT as *mut core::ffi::c_void),
+            Default::default(),
+        )
+        .is_ok()
+    };
+    if ok {
+        // Screen DC DPI reflects the actual display scale under per-monitor awareness.
+        let dpi = unsafe {
+            let dc = GetDC(None);
+            let value = if dc.is_invalid() {
+                96
+            } else {
+                GetDeviceCaps(dc, LOGPIXELSX)
+            };
+            ReleaseDC(None, dc);
+            value
+        };
+        let scale = (dpi as f32 / 96.0).max(0.75);
+        let work_w = (rect.right - rect.left) as f32 / scale;
+        let work_h = (rect.bottom - rect.top) as f32 / scale;
+        let w = desired_w.min((work_w - 24.0).max(800.0));
+        let h = desired_h.min((work_h - 24.0).max(560.0));
+        let x = rect.left as f32 / scale + ((work_w - w) * 0.5).max(0.0);
+        let y = rect.top as f32 / scale + ((work_h - h) * 0.5).max(0.0);
+        return LaunchGeometry {
+            size: [w, h],
+            position: Some([x, y]),
+            maximized: false,
+        };
+    }
+    LaunchGeometry {
+        size: [desired_w, desired_h],
+        position: None,
+        maximized: false,
+    }
+}
+
+#[cfg(not(windows))]
+pub fn launch_geometry(
+    saved: Option<&WindowPlacement>,
+    desired_w: f32,
+    desired_h: f32,
+) -> LaunchGeometry {
+    LaunchGeometry {
+        size: [desired_w, desired_h],
+        position: None,
+        maximized: saved.is_some_and(|s| s.maximized),
+    }
+}
+
+/// Apply a saved placement to the live main window in physical pixels:
+/// clamp to the nearest monitor work area and re-maximize when needed.
+/// Returns the placement actually applied (may differ from `saved` after
+/// clamping), or `None` when the window was not found. Used on the first frame
+/// so multi-monitor/DPI setups land pixel-exactly regardless of logical coords.
+#[cfg(windows)]
+pub fn apply_saved_window_placement(
+    title: &str,
+    saved: &WindowPlacement,
+) -> Option<WindowPlacement> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, IsZoomed, SetWindowPos, ShowWindow, SWP_NOACTIVATE, SWP_NOZORDER, SW_RESTORE,
+        SW_SHOWMAXIMIZED,
+    };
+    ensure_dpi_awareness();
+    let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: Win32 window calls on the live main window; title is NUL-terminated.
+    unsafe {
+        let hwnd = FindWindowW(PCWSTR::null(), PCWSTR(wide.as_ptr())).ok()?;
+        if hwnd.0.is_null() {
+            return None;
+        }
+        let rect = RECT {
+            left: saved.x,
+            top: saved.y,
+            right: saved.x.saturating_add(saved.width.max(1)),
+            bottom: saved.y.saturating_add(saved.height.max(1)),
+        };
+        let (work, scale, intersects) = monitor_work_area_for(&rect)?;
+        let (x, y, w, h) = clamp_window_rect(
+            saved.x,
+            saved.y,
+            saved.width,
+            saved.height,
+            work.left,
+            work.top,
+            work.right - work.left,
+            work.bottom - work.top,
+            scale,
+            !intersects,
+        );
+        if IsZoomed(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+        let _ = SetWindowPos(
+            hwnd,
+            HWND(std::ptr::null_mut()),
+            x,
+            y,
+            w,
+            h,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+        if saved.maximized {
+            let _ = ShowWindow(hwnd, SW_SHOWMAXIMIZED);
+        }
+        Some(WindowPlacement {
+            x,
+            y,
+            width: w,
+            height: h,
+            maximized: saved.maximized,
+        })
+    }
+}
+
+#[cfg(not(windows))]
+pub fn apply_saved_window_placement(
+    _title: &str,
+    _saved: &WindowPlacement,
+) -> Option<WindowPlacement> {
+    None
+}
+
+/// Current main-window placement in physical pixels. While maximized this
+/// reports the restored (normal) rectangle via `GetWindowPlacement` so the
+/// size survives a maximized session. Returns `None` when the window is not
+/// found, parked off-screen or minimized.
+#[cfg(windows)]
+pub fn window_placement(title: &str) -> Option<WindowPlacement> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, GetWindowPlacement, GetWindowRect, IsZoomed, WINDOWPLACEMENT,
+    };
+    let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: window queries on the live main window; values are initialized.
+    unsafe {
+        let hwnd = FindWindowW(PCWSTR::null(), PCWSTR(wide.as_ptr())).ok()?;
+        if hwnd.0.is_null() {
+            return None;
+        }
+        let maximized = IsZoomed(hwnd).as_bool();
+        let mut rect = RECT::default();
+        let mut have_normal = false;
+        if maximized {
+            let mut placement = WINDOWPLACEMENT {
+                length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
+                ..Default::default()
+            };
+            if GetWindowPlacement(hwnd, &mut placement).is_ok() {
+                let normal = placement.rcNormalPosition;
+                let w = normal.right - normal.left;
+                let h = normal.bottom - normal.top;
+                if w >= 100 && h >= 100 && normal.left > -10000 && normal.top > -10000 {
+                    rect = normal;
+                    have_normal = true;
+                }
+            }
+        }
+        if !have_normal && GetWindowRect(hwnd, &mut rect).is_err() {
+            return None;
+        }
+        let width = rect.right - rect.left;
+        let height = rect.bottom - rect.top;
+        // Parked (-32000,-32000) and minimized windows are not worth saving.
+        if width < 100 || height < 100 || rect.left <= -10000 || rect.top <= -10000 {
+            return None;
+        }
+        Some(WindowPlacement {
+            x: rect.left,
+            y: rect.top,
+            width,
+            height,
+            maximized,
+        })
+    }
+}
+
+#[cfg(not(windows))]
+pub fn window_placement(_title: &str) -> Option<WindowPlacement> {
+    None
 }
 
 /// Running process names (lower-case exe names with extension).
@@ -1166,4 +1580,48 @@ pub fn show_error_dialog(title: &str, message: &str) {
 #[cfg(not(windows))]
 pub fn show_error_dialog(title: &str, message: &str) {
     eprintln!("{title}: {message}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clamp_window_rect_keeps_placement_inside_visible_work_area() {
+        // Already valid on the primary monitor: unchanged.
+        assert_eq!(
+            clamp_window_rect(540, 330, 1800, 1140, 0, 0, 2880, 1680, 1.5, false),
+            (540, 330, 1800, 1140)
+        );
+        // Moved off the right/bottom edge: clamped flush into the work area.
+        assert_eq!(
+            clamp_window_rect(2000, 1000, 1800, 1140, 0, 0, 2880, 1680, 1.5, false),
+            (1080, 540, 1800, 1140)
+        );
+        // Negative coordinates on a monitor to the left are valid.
+        assert_eq!(
+            clamp_window_rect(-1850, 200, 1800, 1140, -1920, 0, 1920, 1040, 1.0, false),
+            (-1850, 0, 1800, 1040)
+        );
+        // Partly past the right edge of a left-side monitor: pulled flush.
+        assert_eq!(
+            clamp_window_rect(-1700, 200, 1800, 1140, -1920, 0, 1920, 1040, 1.0, false),
+            (-1800, 0, 1800, 1040)
+        );
+        // Disconnected monitor: centered in the work area, size clamped to it.
+        assert_eq!(
+            clamp_window_rect(5000, 4000, 2200, 1400, 0, 0, 1920, 1040, 1.0, true),
+            (0, 0, 1920, 1040)
+        );
+        // Too small: bumped to the 1000×600 logical minimum (×1.5 at 150% DPI).
+        assert_eq!(
+            clamp_window_rect(100, 100, 800, 500, 0, 0, 2880, 1680, 1.5, false),
+            (100, 100, 1500, 900)
+        );
+        // Work area smaller than the minimum: fills the work area instead.
+        assert_eq!(
+            clamp_window_rect(10, 10, 1500, 900, 0, 0, 1024, 700, 1.5, false),
+            (0, 0, 1024, 700)
+        );
+    }
 }

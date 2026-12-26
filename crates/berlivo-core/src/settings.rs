@@ -176,6 +176,8 @@ pub struct GeneralSettings {
     pub theme: ThemeChoice,
     pub indicator_position: IndicatorPosition,
     pub typing_wpm: u32,
+    /// Set after the first close-to-tray so the restore toast is shown once.
+    pub tray_hint_shown: bool,
 }
 
 impl Default for GeneralSettings {
@@ -203,8 +205,25 @@ impl Default for GeneralSettings {
             theme: ThemeChoice::System,
             indicator_position: IndicatorPosition::Top,
             typing_wpm: 40,
+            tray_hint_shown: false,
         }
     }
+}
+
+/// Last main-window placement in physical pixels (per-monitor DPI aware).
+///
+/// `x`/`y`/`width`/`height` describe the *normal* (restored) window rectangle,
+/// so un-maximizing after a restart returns to the previous size even when
+/// `maximized` is true. The app clamps it to a visible monitor work area on
+/// launch before applying it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowPlacement {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    #[serde(default)]
+    pub maximized: bool,
 }
 
 /// The alternate model/language pair for the model-switch shortcut.
@@ -787,6 +806,10 @@ pub struct Settings {
     pub local_api: LocalApiSettings,
     pub updates: UpdateSettings,
     pub labs: Labs,
+    /// Last main-window size/position/maximized state; `None` centers the
+    /// default 1200×760 window on the primary work area.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_placement: Option<WindowPlacement>,
 }
 
 impl Default for Settings {
@@ -806,6 +829,7 @@ impl Default for Settings {
             local_api: LocalApiSettings::default(),
             updates: UpdateSettings::default(),
             labs: Labs::default(),
+            window_placement: None,
         }
     }
 }
@@ -1495,5 +1519,39 @@ mod tests {
         let loaded = Settings::load(&paths).expect("load");
         assert_eq!(loaded.vocabulary[0].term, "Jarimatika");
         assert_eq!(loaded.labs.signature_text, "Sent from Berlivo");
+    }
+
+    #[test]
+    fn window_placement_roundtrips_and_old_settings_stay_compatible() {
+        let dir = tempfile::tempdir().expect("dir");
+        let paths = AppPaths::from_roots(dir.path().join("data"), dir.path().join("local"));
+        paths.ensure_dirs().expect("dirs");
+        let mut settings = Settings::default();
+        assert!(settings.window_placement.is_none());
+        assert!(!settings.general.tray_hint_shown);
+        settings.window_placement = Some(WindowPlacement {
+            x: 360,
+            y: 220,
+            width: 1560,
+            height: 980,
+            maximized: true,
+        });
+        settings.save(&paths).expect("save");
+        let loaded = Settings::load(&paths).expect("load");
+        assert_eq!(
+            loaded.window_placement,
+            Some(WindowPlacement {
+                x: 360,
+                y: 220,
+                width: 1560,
+                height: 980,
+                maximized: true,
+            })
+        );
+        // A settings.json written before these fields existed still parses.
+        let legacy = r#"{"version":1,"general":{"language":"auto"},"audio":{},"output":{},"routing":{},"providers":{},"dictation_processing":{},"history":{},"vocabulary":[],"meetings":{},"capture":{},"local_api":{},"updates":{},"labs":{}}"#;
+        let parsed: Settings = serde_json::from_str(legacy).expect("legacy settings");
+        assert!(parsed.window_placement.is_none());
+        assert!(!parsed.general.tray_hint_shown);
     }
 }
