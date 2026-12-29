@@ -37,7 +37,7 @@ use serde_json::{json, Value};
 use crate::api::{self, LocalApiInfo};
 use crate::audio_capture::{MicCapture as MicRecorder, RecordedAudio};
 use crate::engine::{self, DictationDone, DictationJob, MeetingFinished, PasteMode, WorkerEvent};
-use crate::hotkeys::{self, HookConfig};
+use crate::hotkeys::{self, CaptureStep, HookConfig, RawKeyEvent, ShortcutCapture};
 use crate::messages::{AppCommand, HotkeyAction, HotkeyKind, HudAction, TrayAction, UiSender};
 use crate::platform::{self, ForegroundInfo, PasteOptions};
 use crate::tray::{self, TrayHandle, TrayStatus};
@@ -291,6 +291,9 @@ pub struct BerlivoApp {
     pub worker_rx: Receiver<WorkerEvent>,
     pub worker_tx: Sender<WorkerEvent>,
     hook_cfg: Sender<HookConfig>,
+    /// Raw key edges while the shortcut recorder owns the keyboard hook.
+    capture_rx: Option<Receiver<RawKeyEvent>>,
+    capture_state: ShortcutCapture,
     pub state: EngineState,
     pub recorder: Option<MicRecorder>,
     /// Warm microphone kept open between dictations for pre-roll.
@@ -420,6 +423,8 @@ impl BerlivoApp {
             worker_rx,
             worker_tx,
             hook_cfg,
+            capture_rx: None,
+            capture_state: ShortcutCapture::default(),
             state: EngineState::Idle,
             recorder: None,
             idle_mic: None,
@@ -920,6 +925,122 @@ impl BerlivoApp {
 
     fn sync_capture_hotkey(&mut self) {
         self.push_hook_config();
+    }
+
+    /// Put the low-level hook into recorder mode. The hook forwards exact
+    /// virtual keys (including left/right modifiers) and swallows them, so a
+    /// modifier-only gesture such as right Alt can be captured without reaching
+    /// other apps.
+    fn begin_shortcut_capture(&mut self, ctx: &egui::Context) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.capture_rx = Some(rx);
+        self.capture_state = ShortcutCapture::default();
+        let _ = self
+            .hook_cfg
+            .send(HookConfig::Capture(Some(hotkeys::CaptureSink::new(
+                tx,
+                ctx.clone(),
+            ))));
+    }
+
+    fn stop_shortcut_capture(&mut self) {
+        if self.capture_rx.take().is_some() {
+            let _ = self.hook_cfg.send(HookConfig::Capture(None));
+        }
+        self.capture_state = ShortcutCapture::default();
+    }
+
+    fn finish_shortcut_capture(&mut self, target: CaptureTarget, binding: String) {
+        if hotkeys::parse_binding(&binding).is_none() {
+            self.toast("That key combination can't be used as a shortcut.");
+            self.ui.capture_target = None;
+            self.stop_shortcut_capture();
+            return;
+        }
+        match target {
+            CaptureTarget::Dictation => self.settings.general.dictation_hotkey = binding,
+            CaptureTarget::PasteLast => self.settings.general.paste_last_hotkey = Some(binding),
+            CaptureTarget::Cancel => self.settings.general.cancel_hotkey = binding,
+            CaptureTarget::Raw => self.settings.general.raw_dictation_hotkey = Some(binding),
+            CaptureTarget::Second => self.settings.general.second_dictation_hotkey = Some(binding),
+            CaptureTarget::Terminal => self.settings.general.terminal_paste_hotkey = Some(binding),
+            CaptureTarget::ModelSwitch => self.settings.general.model_switch_hotkey = Some(binding),
+            CaptureTarget::Meeting => self.settings.meetings.hotkey = Some(binding),
+            CaptureTarget::Capture => self.settings.capture.hotkey = binding,
+        }
+        self.save_settings();
+        self.sync_capture_hotkey();
+        self.ui.capture_target = None;
+        self.stop_shortcut_capture();
+        self.toast("Shortcut saved.");
+    }
+
+    #[cfg(windows)]
+    fn pump_shortcut_capture(&mut self, ctx: &egui::Context, target: CaptureTarget) {
+        if self.capture_rx.is_none() {
+            self.begin_shortcut_capture(ctx);
+        }
+        // Never leave the global hook swallowing keys while another app is
+        // focused; a click-away simply cancels the recording.
+        if !ctx.input(|i| i.focused) {
+            self.ui.capture_target = None;
+            self.stop_shortcut_capture();
+            return;
+        }
+        let mut step = None;
+        if let Some(receiver) = self.capture_rx.as_ref() {
+            while let Ok(event) = receiver.try_recv() {
+                let outcome = self
+                    .capture_state
+                    .feed(event, matches!(target, CaptureTarget::Cancel));
+                if outcome != CaptureStep::Pending {
+                    step = Some(outcome);
+                    break;
+                }
+            }
+        }
+        match step {
+            Some(CaptureStep::Complete(binding)) => self.finish_shortcut_capture(target, binding),
+            Some(CaptureStep::Cancelled) => {
+                self.ui.capture_target = None;
+                self.stop_shortcut_capture();
+            }
+            Some(CaptureStep::Unsupported) => {
+                self.toast("That key can't be used as a shortcut.");
+                self.ui.capture_target = None;
+                self.stop_shortcut_capture();
+            }
+            _ => {}
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn pump_shortcut_capture(&mut self, _ctx: &egui::Context, target: CaptureTarget) {
+        // Without a low-level hook, fall back to egui's key events. egui does
+        // not report bare modifiers or their physical side, so modifier-only
+        // and left/right bindings can only be used from a settings file there.
+        let event = _ctx.input(|i| {
+            for event in &i.events {
+                if let egui::Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } = event
+                {
+                    return Some((*key, *modifiers));
+                }
+            }
+            None
+        });
+        let Some((key, mods)) = event else { return };
+        if key == egui::Key::Escape && !matches!(target, CaptureTarget::Cancel) {
+            self.ui.capture_target = None;
+            return;
+        }
+        if let Some(binding) = ui::binding_from_egui(key, mods) {
+            self.finish_shortcut_capture(target, binding);
+        }
     }
 
     fn handle_commands(&mut self, ctx: &egui::Context) {
@@ -4140,44 +4261,10 @@ impl BerlivoApp {
 
     fn handle_key_capture(&mut self, ctx: &egui::Context) {
         let Some(target) = self.ui.capture_target.clone() else {
+            self.stop_shortcut_capture();
             return;
         };
-        let event = ctx.input(|i| {
-            for event in &i.events {
-                if let egui::Event::Key {
-                    key,
-                    pressed: true,
-                    modifiers,
-                    ..
-                } = event
-                {
-                    return Some((*key, *modifiers));
-                }
-            }
-            None
-        });
-        let Some((key, mods)) = event else { return };
-        if key == egui::Key::Escape && !matches!(target, CaptureTarget::Cancel) {
-            self.ui.capture_target = None;
-            return;
-        }
-        let binding = ui::binding_from_egui(key, mods);
-        let Some(binding) = binding else { return };
-        match target {
-            CaptureTarget::Dictation => self.settings.general.dictation_hotkey = binding,
-            CaptureTarget::PasteLast => self.settings.general.paste_last_hotkey = Some(binding),
-            CaptureTarget::Cancel => self.settings.general.cancel_hotkey = binding,
-            CaptureTarget::Raw => self.settings.general.raw_dictation_hotkey = Some(binding),
-            CaptureTarget::Second => self.settings.general.second_dictation_hotkey = Some(binding),
-            CaptureTarget::Terminal => self.settings.general.terminal_paste_hotkey = Some(binding),
-            CaptureTarget::ModelSwitch => self.settings.general.model_switch_hotkey = Some(binding),
-            CaptureTarget::Meeting => self.settings.meetings.hotkey = Some(binding),
-            CaptureTarget::Capture => self.settings.capture.hotkey = binding,
-        }
-        self.save_settings();
-        self.sync_capture_hotkey();
-        self.ui.capture_target = None;
-        self.toast("Shortcut saved.");
+        self.pump_shortcut_capture(ctx, target);
     }
 }
 

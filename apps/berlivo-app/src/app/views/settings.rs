@@ -34,7 +34,7 @@ pub(super) fn pane_settings(app: &mut BerlivoApp, ui: &mut Ui) {
                     ui.set_max_width(PROSE_MEASURE.min(ui.available_width()));
                     label(
                         ui,
-                        "Click Change and press the new key combination — Esc cancels. Optional shortcuts can be cleared. You can also type shortcuts like `right-alt` or `f9` on the Labs/model pages.",
+                        "Click Change and press the new key combination — Esc cancels. To require one physical modifier, press and release it alone: right Alt records `right-alt`, left Alt `left-alt`. Combinations such as Ctrl+Shift use the generic modifier names. Optional shortcuts can be cleared.",
                         12.0,
                         theme::TEXT_SECONDARY,
                         false,
@@ -865,6 +865,7 @@ fn shortcut_row(
     optional: bool,
 ) {
     let width = ui.available_width().min(ROW_MAX_W);
+    let displayed = crate::hotkeys::display_binding(current);
     ui.scope(|ui| {
         ui.set_width(width);
         ui.set_max_width(width);
@@ -923,6 +924,7 @@ fn shortcut_row(
         let change_id = ui.make_persistent_id(("shortcut-change", title));
         if rail_button(ui, change_rect, change_id, "Change").clicked() {
             app.ui.capture_target = Some(target.clone());
+            app.begin_shortcut_capture(ui.ctx());
         }
 
         // Keycap rail (156 px): capturing replaces the keycap with the prompt.
@@ -937,19 +939,19 @@ fn shortcut_row(
                     .text(
                         keycap_rect.center(),
                         Align2::CENTER_CENTER,
-                        "Press keys… (Esc cancels)",
+                        "Press keys or modifier… (Esc cancels)",
                         theme::sans(10.5),
                         theme::TEXT_PRIMARY,
                     );
             }
         } else {
             let font = theme::mono(10.5);
-            let shown = ellipsize(ui, current, &font, SHORTCUT_KEYCAP_W - 12.0);
+            let shown = ellipsize(ui, &displayed, &font, SHORTCUT_KEYCAP_W - 12.0);
             if ui.is_rect_visible(keycap_rect) {
                 theme::keycap(ui.painter(), keycap_rect, &shown);
             }
         }
-        key_resp.on_hover_text(current);
+        key_resp.on_hover_text(&displayed);
 
         ui.add_space(theme::S12);
         hairline(ui);

@@ -12,9 +12,11 @@ use std::time::Duration;
 
 use berlivo_core::settings::Retention;
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, CursorIcon, FontId, Frame, Key, Layout, Margin, Modifiers,
-    Pos2, Rect, Response, RichText, Sense, Stroke, Ui, Vec2,
+    self, Align, Color32, CornerRadius, CursorIcon, FontId, Frame, Layout, Margin, Pos2, Rect,
+    Response, RichText, Sense, Stroke, Ui, Vec2,
 };
+#[cfg(not(windows))]
+use eframe::egui::{Key, Modifiers};
 
 use super::super::hardware::key::{paint_key, KeyState, KeyTone};
 use super::super::hardware::{materials, paint as hw_paint, tokens as hw, typography};
@@ -786,6 +788,8 @@ pub fn progress_bar(ui: &mut Ui, fraction: f32, color: Color32) {
 }
 
 /// Convert an egui key + modifiers into a Berlivo shortcut string.
+/// Only used on platforms without the Windows low-level hook.
+#[cfg(not(windows))]
 pub(crate) fn binding_from_egui(key: Key, mods: Modifiers) -> Option<String> {
     let key_name = match key {
         egui::Key::Space => "space".to_owned(),

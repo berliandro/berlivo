@@ -5,7 +5,30 @@ Legend: `[x]` done and exercised · `[~]` partial or cloud-adapted (see note) ·
 models/OpenCode.
 
 Full feature enumeration studied from Hex 3.9.0: `docs/hex-feature-inventory.md`.
-Provider/API verification: `docs/providers.md`. Last updated: 2026-12-26.
+Provider/API verification: `docs/providers.md`. Last updated: 2026-12-29.
+
+## 0.6.1 Verified evidence snapshot (2026-12-29)
+
+- [x] v0.6.1 published: <https://github.com/berliandro/berlivo/releases/tag/v0.6.1>
+      with `berlivo-app.exe` (9,528,320 B), `berlivo.exe` (3,752,960 B),
+      `berlivo-setup.exe` (13,880,320 B), `Berlivo-0.6.1-windows-x64.zip` and
+      `SHA256SUMS.txt`; git tag `v0.6.1`. Unsigned (no certificate configured;
+      SmartScreen note kept).
+- [x] **Shortcut release/side fixes:** a consumed chord trigger key and its
+      auto-repeats stay swallowed through key-up when Ctrl/Shift/Alt is released
+      first; Settings/Capture record through the low-level hook so a lone right
+      Alt records `right-alt` (left Alt `left-alt`) and digit/numpad/punctuation
+      keys round-trip. Unit tests cover all four cases.
+- [x] **Long-dictation slicing:** recordings over a provider limit split at the
+      middle of the quiet run near the limit (5 min Gemini, 10 min Groq), with
+      a hard-cut fallback for continuous audio; chunk offsets are stitched into
+      text, word timings and meeting segments. `split_prefers_quiet_pauses_and_covers_audio`
+      now cuts inside silence rather than at its edge.
+- [x] **Release gates:** `scripts/check.ps1` passed (`cargo fmt --all -- --check`,
+      `cargo test --workspace` all tests, clippy `-D warnings`); `scripts/release.ps1
+      -SkipTests` + `scripts/verify-release.ps1` passed (PE subsystems app/setup 2,
+      CLI 3; icon 7 images + version resources; metadata 0.6.1; SHA256SUMS and zip
+      bytes/docs). Published as Latest with the five assets.
 
 ## 0. Verified evidence snapshot (v0.5.1)
 
@@ -508,9 +531,13 @@ Provider/API verification: `docs/providers.md`. Last updated: 2026-12-26.
 - [x] Raw dictation shortcut and UI Raw toggle; skips Output steps.
 - [x] Second dictation shortcut, terminal-paste shortcut, paste-last shortcut,
       model-switch shortcut (alternate model/language), meeting shortcut.
-- [x] Configurable shortcuts recorded in Settings/Capture; hex-style names
-      (`right-option`, modifier-only chords) parse correctly.
-- [x] Default chord Ctrl+Shift+Space; left/right modifier-only bindings supported.
+- [x] Configurable shortcuts recorded in Settings/Capture through the
+      low-level hook, so bare modifiers keep their physical side (right Alt
+      records `right-alt`), and digit/numpad/punctuation keys are captured;
+      hex-style names (`right-option`, modifier-only chords) parse correctly.
+- [x] Default chord Ctrl+Shift+Space; left/right modifier-only bindings
+      supported. A consumed trigger key and its auto-repeats stay swallowed
+      until key-up even when Ctrl/Shift/Alt is released first.
 - [x] Hold-through-keys lab: modifier-only holds survive other keys after 1 s.
 - [x] Share shortcut lab: trigger chords still trigger Berlivo but are no
       longer swallowed while the lab is on, so other apps receive them (cancel

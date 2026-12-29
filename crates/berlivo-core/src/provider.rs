@@ -78,6 +78,23 @@ pub struct SpeechModelInfo {
     pub quality_label: String,
 }
 
+/// Longest audio slice Berlivo sends to a provider in one call. The harness
+/// splits longer recordings at pauses and stitches the text back together.
+///
+/// - Gemini: 5 minutes (~9.6 MB of 16 kHz mono WAV, ~12.8 MB once base64-encoded
+///   into the JSON body) keeps a comfortable margin under the inline request
+///   limit; diarization is supported up to 15 minutes.
+/// - Groq: 10 minutes (~19.2 MB), under the 25 MB free-tier upload cap.
+///
+/// `None` means the provider is not chunked (custom providers are unknown).
+pub fn chunk_limit_ms(provider: &ProviderId) -> Option<u64> {
+    match provider {
+        ProviderId::Gemini => Some(5 * 60 * 1000),
+        ProviderId::Groq => Some(10 * 60 * 1000),
+        ProviderId::Custom(_) => None,
+    }
+}
+
 impl SpeechModelInfo {
     /// Stable key `provider/model`.
     pub fn key(&self) -> String {

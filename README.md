@@ -264,12 +264,17 @@ Release assets to upload for a version:
 4. `berlivo-setup.exe` (for new installs)
 5. Optional: `Berlivo-<version>-windows-x64.zip`
 
-**Current status:** [v0.6.0 is published](https://github.com/berliandro/berlivo/releases/tag/v0.6.0)
-with all five assets above (`berlivo-app.exe` 9,544,704 B, `berlivo.exe` 3,757,568 B,
-`berlivo-setup.exe` 13,905,920 B, `Berlivo-0.6.0-windows-x64.zip`, `SHA256SUMS.txt`).
+**Current status:** [v0.6.1 is published](https://github.com/berliandro/berlivo/releases/tag/v0.6.1)
+with all five assets above (`berlivo-app.exe` 9,528,320 B, `berlivo.exe` 3,752,960 B,
+`berlivo-setup.exe` 13,880,320 B, `Berlivo-0.6.1-windows-x64.zip`, `SHA256SUMS.txt`).
 Releases are unsigned (no Authenticode certificate is configured), so Windows SmartScreen
 may warn until a certificate is supplied via the signing settings in `scripts\release.ps1`.
 
+- v0.6.1 is the **shortcut and long-dictation release**: shortcut trigger keys and their
+  auto-repeats stay swallowed when Ctrl/Shift/Alt is released first, Settings records
+  physical modifier-only shortcuts (right/left Alt) plus digit/numpad/punctuation keys
+  through the low-level hook, and recordings longer than a provider request are split at
+  quiet pauses (5 min Gemini, 10 min Groq) then stitched with timestamp offsets.
 - v0.6.0 is the **professional-readiness release**: release automation with post-build gates and
   optional Authenticode signing readiness (`docs/release-checklist.md`), stale backup cleanup +
   fixed installer self-delete, dynamic tray labels/icon verified with real tray clicks, window

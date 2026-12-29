@@ -3,8 +3,20 @@
 All notable changes to Berlivo are documented here. Releases before 0.5.1 are
 summarised from `README.md` and `docs/parity-checklist.md`.
 
-## Unreleased — post-0.6.0 hardening
+## 0.6.1 — Shortcut fixes and long-dictation slicing (2026-12-29)
 
+- Fixed shortcut release handling: a consumed shortcut key (and its
+  auto-repeat) stays swallowed when Ctrl, Shift or Alt is released first, so
+  the trigger letter/space can no longer leak into the focused app. The
+  Settings recorder now listens through the low-level hook, which also makes
+  single physical modifiers bindable — pressing and releasing right Alt saves
+  `right-alt` (left Alt saves `left-alt`) — and captures digit, numpad and
+  punctuation keys the old egui recorder dropped or could not round-trip.
+- Long dictations no longer go to a provider as one oversized request: the
+  harness slices recordings at the quietest pause near a per-provider limit
+  (5 min for Gemini, 10 min for Groq), transcribes the pieces sequentially,
+  and stitches text, word timings and meeting segments back together with
+  timestamp offsets. Fallback gets a fresh slice plan for its own spec.
 - Added exhaustive `redact_secrets` tests in `berlivo-core` covering every
   documented credential shape (provider/GitHub/Slack prefixes, bearer variants,
   token/password fields, multi-secret lines, plain text untouched). No runtime

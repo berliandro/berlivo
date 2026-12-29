@@ -86,6 +86,127 @@ pub fn resample_linear(samples: &[f32], from_rate: u32, to_rate: u32) -> Vec<f32
     out
 }
 
+/// One slice of a recording, encoded as a standalone WAV for a provider call.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AudioChunk {
+    pub wav: Vec<u8>,
+    /// Offset of this slice in the original recording.
+    pub start_ms: u64,
+    pub duration_ms: u64,
+}
+
+/// Split a recording into slices no longer than `max_ms`, preferring quiet
+/// pauses near each cut so words are not clipped. Each slice is resampled to
+/// 16 kHz mono, matching the dictation format providers expect.
+pub fn split_wav_at_pauses(wav: &[u8], max_ms: u64) -> Result<Vec<AudioChunk>> {
+    let decoded = decode_wav(wav)?;
+    let samples = resample_linear(&decoded.samples, decoded.sample_rate, DICTATION_RATE);
+    let duration_ms = (samples.len() as u64 * 1000) / u64::from(DICTATION_RATE);
+    if samples.is_empty() || max_ms == 0 || duration_ms <= max_ms {
+        return Ok(vec![AudioChunk {
+            wav: wav.to_vec(),
+            start_ms: 0,
+            duration_ms,
+        }]);
+    }
+    let ranges = split_ranges_at_pauses(&samples, DICTATION_RATE, max_ms);
+    if ranges.len() <= 1 {
+        return Ok(vec![AudioChunk {
+            wav: wav.to_vec(),
+            start_ms: 0,
+            duration_ms,
+        }]);
+    }
+    let mut chunks = Vec::with_capacity(ranges.len());
+    for (start, end) in ranges {
+        if end <= start {
+            continue;
+        }
+        let start_ms = start as u64 * 1000 / u64::from(DICTATION_RATE);
+        let duration_ms = (end - start) as u64 * 1000 / u64::from(DICTATION_RATE);
+        chunks.push(AudioChunk {
+            wav: encode_wav(&samples[start..end], DICTATION_RATE)?,
+            start_ms,
+            duration_ms,
+        });
+    }
+    Ok(chunks)
+}
+
+/// Windows shorter than ~160 ms are treated as possible pauses.
+const PAUSE_WINDOW_FRAMES: usize = 8;
+const PAUSE_RMS: f32 = 0.02;
+
+/// Split sample ranges at the quietest 160 ms window in the last quarter of
+/// each provider-sized block. Falls back to a hard cut at the size limit when
+/// the recording has no usable pause (e.g. continuous music or noise).
+fn split_ranges_at_pauses(samples: &[f32], rate: u32, max_ms: u64) -> Vec<(usize, usize)> {
+    let max = (u64::from(rate) * max_ms / 1000) as usize;
+    if max == 0 || samples.len() <= max {
+        return vec![(0, samples.len())];
+    }
+    let frame = ((rate as usize) * 20 / 1000).max(1);
+    let mut ranges = Vec::new();
+    let mut start = 0;
+    while start < samples.len() {
+        if samples.len() - start <= max {
+            ranges.push((start, samples.len()));
+            break;
+        }
+        let limit = start + max;
+        let search_from = start + max * 3 / 4;
+        let first_frame = search_from / frame;
+        let last_frame = (limit / frame).min(samples.len() / frame);
+        let mut split = limit;
+        if last_frame > first_frame + PAUSE_WINDOW_FRAMES {
+            let mut energies = Vec::with_capacity(last_frame - first_frame);
+            for index in first_frame..last_frame {
+                let from = index * frame;
+                let to = (from + frame).min(samples.len());
+                let rms = rms_level(&samples[from..to]);
+                energies.push(f64::from(rms) * f64::from(rms));
+            }
+            let mut sum: f64 = energies[..PAUSE_WINDOW_FRAMES].iter().sum();
+            let mut best_sum = sum;
+            let mut best = 0usize;
+            for index in PAUSE_WINDOW_FRAMES..energies.len() {
+                sum += energies[index] - energies[index - PAUSE_WINDOW_FRAMES];
+                if sum < best_sum {
+                    best_sum = sum;
+                    best = index - PAUSE_WINDOW_FRAMES + 1;
+                }
+            }
+            let quietest_rms = (best_sum / PAUSE_WINDOW_FRAMES as f64).sqrt() as f32;
+            if quietest_rms <= PAUSE_RMS {
+                // Use the middle of the whole quiet run, not the middle of the
+                // first 160 ms window that happens to dip below the threshold.
+                // A long pause then yields a cut well away from both word ends.
+                let threshold_sq = f64::from(PAUSE_RMS) * f64::from(PAUSE_RMS);
+                let best_start = first_frame + best;
+                let best_end = best_start + PAUSE_WINDOW_FRAMES;
+                let mut quiet_start = best_start;
+                while quiet_start > first_frame
+                    && energies[quiet_start - first_frame - 1] <= threshold_sq
+                {
+                    quiet_start -= 1;
+                }
+                let mut quiet_end = best_end;
+                while quiet_end < last_frame && energies[quiet_end - first_frame] <= threshold_sq {
+                    quiet_end += 1;
+                }
+                let center = (quiet_start + quiet_end) / 2;
+                split = (center * frame).clamp(search_from, limit);
+            }
+        }
+        if split <= start {
+            split = limit;
+        }
+        ranges.push((start, split));
+        start = split;
+    }
+    ranges
+}
+
 /// A 16 kHz mono silent WAV of `ms` milliseconds (used in tests).
 pub fn silence_wav(ms: u64) -> Vec<u8> {
     let count = (DICTATION_RATE as u64 * ms / 1000) as usize;
@@ -313,5 +434,57 @@ mod tests {
         let out = resample_linear(&samples, 48_000, 16_000);
         assert_eq!(out.len(), 16_000);
         assert!((out[100] - 0.25).abs() < 1e-5);
+    }
+
+    #[test]
+    fn split_prefers_quiet_pauses_and_covers_audio() {
+        let rate = 1000;
+        let mut samples = vec![0.0f32; 20_000];
+        let tone =
+            |n: usize| -> Vec<f32> { (0..n).map(|i| ((i as f32) * 0.2).sin() * 0.7).collect() };
+        for (start, end) in [(0, 6500), (7500, 14_000), (15_000, 20_000)] {
+            samples[start..end].copy_from_slice(&tone(end - start));
+        }
+        let ranges = split_ranges_at_pauses(&samples, rate, 8000);
+        assert!(ranges.len() >= 3, "ranges={ranges:?}");
+        assert_eq!(ranges.first().map(|r| r.0), Some(0));
+        assert_eq!(ranges.last().map(|r| r.1), Some(samples.len()));
+        for pair in ranges.windows(2) {
+            assert_eq!(pair[0].1, pair[1].0, "chunks must be contiguous");
+        }
+        for &(start, end) in &ranges {
+            assert!(end > start);
+            assert!(end - start <= 8000);
+        }
+        // Each cut lands inside the synthetic silence, not on a word.
+        for &(_, end) in ranges.iter().take(ranges.len() - 1) {
+            let from = end.saturating_sub(100);
+            let to = (end + 100).min(samples.len());
+            assert!(
+                rms_level(&samples[from..to]) < 0.05,
+                "cut at {end} landed on speech"
+            );
+        }
+    }
+
+    #[test]
+    fn split_hard_cuts_continuous_audio_at_limit() {
+        let rate = 1000;
+        let samples = vec![0.5f32; 16_000];
+        let ranges = split_ranges_at_pauses(&samples, rate, 7000);
+        assert_eq!(ranges, vec![(0, 7000), (7000, 14_000), (14_000, 16_000)]);
+    }
+
+    #[test]
+    fn split_wav_keeps_short_recordings_intact() {
+        let samples: Vec<f32> = (0..48_000)
+            .map(|i| ((i as f32) * 0.05).sin() * 0.4)
+            .collect();
+        let wav = encode_wav(&samples, DICTATION_RATE).expect("encode");
+        let chunks = split_wav_at_pauses(&wav, 60_000).expect("split");
+        assert_eq!(chunks.len(), 1);
+        assert_eq!(chunks[0].wav, wav);
+        assert_eq!(chunks[0].start_ms, 0);
+        assert_eq!(chunks[0].duration_ms, 3000);
     }
 }

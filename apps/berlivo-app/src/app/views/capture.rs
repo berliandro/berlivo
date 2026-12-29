@@ -59,12 +59,13 @@ pub(super) fn pane_capture(app: &mut BerlivoApp, ui: &mut Ui) {
                                 if capturing { "Press keys…" } else { "Change" },
                             );
                             let resp = if capturing {
-                                resp.on_hover_text("Press keys… (Esc cancels)")
+                                resp.on_hover_text("Press keys or a modifier… (Esc cancels)")
                             } else {
                                 resp
                             };
                             if resp.clicked() {
                                 app.ui.capture_target = Some(CaptureTarget::Capture);
+                                app.begin_shortcut_capture(ui.ctx());
                             }
                         },
                     );

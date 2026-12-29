@@ -75,7 +75,9 @@ plus observed responses. Re-check before relying on limits or schemas.
   $0.0032/min blended.
 - **Limits:** inline request >14 MB is rejected by Berlivo before sending (the
   API allows up to 100 MB inline); diarization up to 15 minutes / 8 speakers;
-  transcription up to 8 hours; custom vocabulary up to 1,000 terms.
+  transcription up to 8 hours; custom vocabulary up to 1,000 terms. Berlivo
+  slices longer recordings into 5-minute pieces at quiet pauses, so a single
+  call stays well under the request limit.
 - **A/B observation (same 13.4 s clip):**
   - Verbatim + vocabulary + word timestamps: 5.7 s first call, exact mixed
     transcription: `"Okay, besok kita meeting di OpenCode jam tiga sore. Please check the pull request and update the documentation before we deploy to production. Nanti aku kirim link-nya lewat Slack ya."`
@@ -95,8 +97,16 @@ plus observed responses. Re-check before relying on limits or schemas.
   language is Auto/multi, Gemini Transcribe 1 is tried first, then Groq as
   fallback. Explicit languages use the selected model first, then the chain.
 - Requests needing diarization only use Gemini.
+- **Long recordings** are sliced automatically before each provider call:
+  5-minute pieces for Gemini and 10-minute pieces for Groq, cut at the quietest
+  pause near the limit. Chunks are transcribed sequentially and stitched with
+  text and word/segment timestamp offsets. If the provider fails and the
+  harness falls back, the next provider gets a fresh slice plan for its own
+  spec.
 - Failures (auth, rate limit, 4xx, 5xx, network, missing key) fall through to
   the next provider; network/5xx errors get one retry before falling through.
+  A retry applies to the failing chunk only; earlier chunks are not resubmitted
+  unless the whole provider fails and the harness moves to the fallback.
 - Fallback attempts are returned by the CLI (`attempts`, `route`,
   `used_fallback`).
 - Text models: cleanup/rewrite default to `gemini/gemini-3.5-flash-lite`, with

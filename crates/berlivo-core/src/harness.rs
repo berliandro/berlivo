@@ -23,8 +23,8 @@ use crate::audio::tone_wav;
 use crate::gemini::GeminiProvider;
 use crate::groq::GroqProvider;
 use crate::provider::{
-    now_ms, parse_duration_hint, ProviderError, ProviderId, ProviderTranscription, QuotaSnapshot,
-    QuotaSource, QuotaWindow, RemoteModel, SttProvider, SttRequest,
+    chunk_limit_ms, now_ms, parse_duration_hint, ProviderError, ProviderId, ProviderTranscription,
+    QuotaSnapshot, QuotaSource, QuotaWindow, RemoteModel, SttProvider, SttRequest,
 };
 
 /// Selected speech model (`provider/model`).
@@ -182,6 +182,110 @@ fn format_attempts(attempts: &[ProviderAttempt]) -> String {
         })
         .collect::<Vec<_>>()
         .join("; ")
+}
+
+/// Break a request into provider-sized slices. A provider with a smaller spec
+/// (e.g. Gemini after a Groq attempt) gets its own slicing; a recording that
+/// already fits is passed through untouched.
+fn provider_chunks(request: &SttRequest, provider: &ProviderId) -> Vec<(u64, SttRequest)> {
+    let Some(limit) = chunk_limit_ms(provider) else {
+        return vec![(0, request.clone())];
+    };
+    if request.duration_ms > 0 && request.duration_ms <= limit {
+        return vec![(0, request.clone())];
+    }
+    let Ok(chunks) = crate::audio::split_wav_at_pauses(&request.audio, limit) else {
+        return vec![(0, request.clone())];
+    };
+    if chunks.len() <= 1 {
+        return vec![(0, request.clone())];
+    }
+    let total = chunks.len();
+    chunks
+        .into_iter()
+        .enumerate()
+        .map(|(index, chunk)| {
+            let mut part = request.clone();
+            part.audio = chunk.wav;
+            part.duration_ms = chunk.duration_ms;
+            part.filename = chunk_filename(&request.filename, index + 1, total);
+            (chunk.start_ms, part)
+        })
+        .collect()
+}
+
+fn chunk_filename(name: &str, index: usize, total: usize) -> String {
+    match name.rsplit_once('.') {
+        Some((stem, extension)) if !stem.is_empty() => {
+            format!("{stem}-part{index}of{total}.{extension}")
+        }
+        _ => format!("{name}-part{index}of{total}.wav"),
+    }
+}
+
+/// Stitch provider responses for consecutive slices back into one transcript.
+fn merge_chunk_results(parts: Vec<(u64, ProviderTranscription)>) -> ProviderTranscription {
+    let mut merged = ProviderTranscription::default();
+    let mut text = String::new();
+    for (offset_ms, part) in parts {
+        let piece = part.text.trim();
+        if !piece.is_empty() {
+            if !text.is_empty() && needs_space_between(&text, piece) {
+                text.push(' ');
+            }
+            text.push_str(piece);
+        }
+        for mut word in part.words {
+            word.start_ms = word.start_ms.saturating_add(offset_ms);
+            word.end_ms = word.end_ms.saturating_add(offset_ms);
+            merged.words.push(word);
+        }
+        for mut segment in part.segments {
+            segment.start_ms = segment.start_ms.saturating_add(offset_ms);
+            segment.end_ms = segment.end_ms.saturating_add(offset_ms);
+            merged.segments.push(segment);
+        }
+        merged.usage.input_tokens = merged
+            .usage
+            .input_tokens
+            .saturating_add(part.usage.input_tokens);
+        merged.usage.output_tokens = merged
+            .usage
+            .output_tokens
+            .saturating_add(part.usage.output_tokens);
+        merged.usage.audio_ms = merged.usage.audio_ms.saturating_add(part.usage.audio_ms);
+        merged.latency_ms = merged.latency_ms.saturating_add(part.latency_ms);
+        if merged.language.is_none() {
+            merged.language = part.language;
+        }
+        if part.quota.is_some() {
+            merged.quota = part.quota;
+        }
+        if part.request_id.is_some() {
+            merged.request_id = part.request_id;
+        }
+        merged.provider = part.provider;
+        merged.model = part.model;
+    }
+    merged.text = text;
+    merged
+}
+
+fn needs_space_between(left: &str, right: &str) -> bool {
+    let Some(last) = left.chars().next_back() else {
+        return false;
+    };
+    let Some(first) = right.chars().next() else {
+        return false;
+    };
+    !last.is_whitespace() && !first.is_whitespace() && !(is_cjk(last) || is_cjk(first))
+}
+
+fn is_cjk(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x3000..=0x30FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0xFF66..=0xFF9F
+    )
 }
 
 /// Persisted quota and local-usage state.
@@ -378,78 +482,104 @@ impl Harness {
             request.model = model.clone();
             request.language = original_language.clone();
 
-            let mut tries = 0u32;
-            loop {
-                let started = Instant::now();
-                let result = match provider {
-                    ProviderId::Groq => {
-                        self.groq
-                            .transcribe(&request, &key, &base_url, policy.timeout)
-                    }
-                    ProviderId::Gemini => {
-                        self.gemini
-                            .transcribe(&request, &key, &base_url, policy.timeout)
-                    }
-                    ProviderId::Custom(_) => Err(ProviderError::Unsupported {
-                        provider: provider.clone(),
-                        message: "custom providers are not implemented yet".into(),
-                    }),
-                };
-                match result {
-                    Ok(mut transcription) => {
-                        let latency_ms = started.elapsed().as_millis() as u64;
-                        attempts.push(ProviderAttempt {
+            // Chunk once per provider: the fallback provider may have a
+            // different size spec, so it gets its own slice plan.
+            let chunks = provider_chunks(&request, &provider);
+            let chunk_count = chunks.len();
+            let attempt_started = Instant::now();
+            let mut parts = Vec::with_capacity(chunk_count);
+            let mut failure: Option<(usize, ProviderError)> = None;
+
+            for (index, (offset_ms, part)) in chunks.into_iter().enumerate() {
+                let mut tries = 0u32;
+                loop {
+                    let result = match provider {
+                        ProviderId::Groq => {
+                            self.groq.transcribe(&part, &key, &base_url, policy.timeout)
+                        }
+                        ProviderId::Gemini => {
+                            self.gemini
+                                .transcribe(&part, &key, &base_url, policy.timeout)
+                        }
+                        ProviderId::Custom(_) => Err(ProviderError::Unsupported {
                             provider: provider.clone(),
-                            model: model.clone(),
-                            ok: true,
-                            category: None,
-                            message: None,
-                            latency_ms,
-                        });
-                        self.record_success(&transcription);
-                        // Strip the raw unknown quota placeholder from the result.
-                        if let Some(q) = &transcription.quota {
-                            if q.source == QuotaSource::Unavailable
-                                || (q.source == QuotaSource::LocalEstimate && q.windows.is_empty())
-                            {
-                                transcription.quota = self.snapshot_for(&provider);
+                            message: "custom providers are not implemented yet".into(),
+                        }),
+                    };
+                    match result {
+                        Ok(transcription) => {
+                            // Every chunk is its own billed request; record it
+                            // separately so quota and token usage stay accurate.
+                            self.record_success(&transcription);
+                            parts.push((offset_ms, transcription));
+                            break;
+                        }
+                        Err(error) => {
+                            if let ProviderError::RateLimited { quota: Some(q), .. } = &error {
+                                self.record_quota(q);
                             }
+                            let retryable = matches!(
+                                error,
+                                ProviderError::Network { .. } | ProviderError::Server { .. }
+                            );
+                            if retryable && tries < policy.transient_retries {
+                                tries += 1;
+                                std::thread::sleep(Duration::from_millis(350 * u64::from(tries)));
+                                continue;
+                            }
+                            failure = Some((index, error));
+                            break;
                         }
-                        let used_fallback = attempts.iter().any(|a| !a.ok);
-                        return Ok(TranscribeOutcome {
-                            result: transcription,
-                            attempts,
-                            used_fallback,
-                            route,
-                        });
-                    }
-                    Err(error) => {
-                        let latency_ms = started.elapsed().as_millis() as u64;
-                        if let ProviderError::RateLimited { quota: Some(q), .. } = &error {
-                            self.record_quota(q);
-                        }
-                        let retryable = matches!(
-                            error,
-                            ProviderError::Network { .. } | ProviderError::Server { .. }
-                        );
-                        if retryable && tries < policy.transient_retries {
-                            tries += 1;
-                            std::thread::sleep(Duration::from_millis(350 * u64::from(tries)));
-                            continue;
-                        }
-                        attempts.push(ProviderAttempt {
-                            provider: provider.clone(),
-                            model: model.clone(),
-                            ok: false,
-                            category: Some(error.category().into()),
-                            message: Some(error.to_string()),
-                            latency_ms,
-                        });
-                        last_error = Some(error.to_string());
-                        break;
                     }
                 }
+                if failure.is_some() {
+                    break;
+                }
             }
+
+            if let Some((index, error)) = failure {
+                let message = if chunk_count > 1 {
+                    format!("chunk {}/{}: {error}", index + 1, chunk_count)
+                } else {
+                    error.to_string()
+                };
+                attempts.push(ProviderAttempt {
+                    provider: provider.clone(),
+                    model: model.clone(),
+                    ok: false,
+                    category: Some(error.category().into()),
+                    message: Some(message.clone()),
+                    latency_ms: attempt_started.elapsed().as_millis() as u64,
+                });
+                last_error = Some(message);
+                continue;
+            }
+
+            let mut transcription = merge_chunk_results(parts);
+            let latency_ms = attempt_started.elapsed().as_millis() as u64;
+            // Strip the raw unknown quota placeholder from the result.
+            if let Some(q) = &transcription.quota {
+                if q.source == QuotaSource::Unavailable
+                    || (q.source == QuotaSource::LocalEstimate && q.windows.is_empty())
+                {
+                    transcription.quota = self.snapshot_for(&provider);
+                }
+            }
+            attempts.push(ProviderAttempt {
+                provider: provider.clone(),
+                model: model.clone(),
+                ok: true,
+                category: None,
+                message: None,
+                latency_ms,
+            });
+            let used_fallback = attempts.iter().any(|a| !a.ok);
+            return Ok(TranscribeOutcome {
+                result: transcription,
+                attempts,
+                used_fallback,
+                route,
+            });
         }
         Err(HarnessError {
             attempts,
@@ -736,7 +866,7 @@ pub fn reset_seconds(window: &QuotaWindow) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::provider::TranscriptionMode;
+    use crate::provider::{TranscriptSegment, TranscriptionMode, WordTiming};
 
     fn req(language: Option<&str>) -> SttRequest {
         SttRequest {
@@ -842,5 +972,77 @@ mod tests {
             .find(|w| w.name == "Requests / day")
             .expect("rpd");
         assert_eq!(rpd.remaining, Some(297.0));
+    }
+
+    fn chunk(
+        text: &str,
+        latency_ms: u64,
+        input_tokens: u64,
+        audio_ms: u64,
+    ) -> ProviderTranscription {
+        ProviderTranscription {
+            provider: ProviderId::Gemini,
+            model: "gemini-transcribe-1".into(),
+            text: text.into(),
+            language: Some("en".into()),
+            latency_ms,
+            words: vec![WordTiming {
+                word: "Hello".into(),
+                start_ms: 0,
+                end_ms: 300,
+                language: Some("en".into()),
+                speaker: None,
+            }],
+            segments: vec![TranscriptSegment {
+                speaker: None,
+                start_ms: 0,
+                end_ms: 300,
+                text: "Hello".into(),
+            }],
+            usage: crate::provider::ProviderUsage {
+                input_tokens,
+                output_tokens: 2,
+                audio_ms,
+            },
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn chunked_transcripts_are_stitched_with_offsets() {
+        let first = chunk("Hello world.", 100, 10, 5000);
+        let second = chunk("Second sentence.", 120, 20, 4000);
+        let merged = merge_chunk_results(vec![(0, first), (5000, second)]);
+        assert_eq!(merged.text, "Hello world. Second sentence.");
+        assert_eq!(merged.words.len(), 2);
+        assert_eq!(merged.words[1].start_ms, 5000);
+        assert_eq!(merged.words[1].end_ms, 5300);
+        assert_eq!(merged.segments[1].start_ms, 5000);
+        assert_eq!(merged.segments[1].end_ms, 5300);
+        assert_eq!(merged.usage.input_tokens, 30);
+        assert_eq!(merged.usage.audio_ms, 9000);
+        assert_eq!(merged.latency_ms, 220);
+        assert_eq!(merged.language.as_deref(), Some("en"));
+        assert_eq!(merged.provider, ProviderId::Gemini);
+    }
+
+    #[test]
+    fn cjk_chunks_are_joined_without_spaces() {
+        let first = chunk("你好。", 0, 0, 0);
+        let second = chunk("世界。", 0, 0, 0);
+        let merged = merge_chunk_results(vec![(0, first), (0, second)]);
+        assert_eq!(merged.text, "你好。世界。");
+    }
+
+    #[test]
+    fn chunk_filenames_keep_the_extension() {
+        assert_eq!(
+            chunk_filename("dictation.wav", 1, 2),
+            "dictation-part1of2.wav"
+        );
+        assert_eq!(
+            chunk_filename("no-extension", 2, 3),
+            "no-extension-part2of3.wav"
+        );
     }
 }
